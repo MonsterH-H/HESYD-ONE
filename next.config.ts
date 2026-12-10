@@ -16,6 +16,16 @@ const nextConfig: NextConfig = {
   reactStrictMode: false,
   agentRules: false,
   serverExternalPackages: ["pdfkit", "mammoth", "pdf-parse", "exceljs", "docx", "z-ai-web-dev-sdk", "uploadthing"],
+  // Worker pdfjs-dist chargé dynamiquement (pdf-parse) : INVISIBLE au traçage
+  // statique de fichiers de sortie — sans cette inclusion explicite, l'extraction
+  // PDF échoue en exécution standalone ET dans les lambdas Vercel (tout dépôt
+  // PDF basculait en A_VERIFIER — défaut découvert par les tests E2E de la
+  // mission finalisation 2026-12, jamais par le build seul).
+  outputFileTracingIncludes: {
+    "/api/files/upload": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+    "/api/files/retry-reception": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+    "/api/webhook/whatsapp": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+  },
   // En-têtes de sécurité applicatifs (audit P3 + mission Vercel 2026-12) :
   // - HSTS ajouté en production (derrière Vercel, TLS terminé par la plateforme) ;
   // - CSP resserrée : 'unsafe-eval' supprimé en production (requis uniquement
