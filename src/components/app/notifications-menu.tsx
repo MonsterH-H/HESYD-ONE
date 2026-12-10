@@ -25,11 +25,18 @@ export function NotificationsMenu() {
   const [unread, setUnread] = useState(0);
   const [marking, setMarking] = useState(false);
 
+  // Correction d'audit : un échec réseau ne doit plus jamais s'afficher comme
+  // « aucune notification » — un état d'erreur distinct est conservé et affiché.
+  const [erreur, setErreur] = useState(false);
+
   const refetch = useCallback(async () => {
     const data = await apiGet<{ notifications: NotificationItem[]; unread: number }>("/api/notifications");
     if (data) {
       setItems(data.notifications);
       setUnread(data.unread);
+      setErreur(false);
+    } else {
+      setErreur(true);
     }
   }, []);
 
@@ -110,7 +117,11 @@ export function NotificationsMenu() {
             {t("notifications.markRead")}
           </Button>
         </div>
-        {items.length === 0 ? (
+        {erreur ? (
+          <p className="px-4 py-8 text-center text-[12.5px]" style={{ color: "var(--erreur)" }}>
+            {t("notifications.error")}
+          </p>
+        ) : items.length === 0 ? (
           <p className="px-4 py-8 text-center text-[12.5px] text-muted-foreground">{t("notifications.empty")}</p>
         ) : (
           <ul className="scroll-fin max-h-96 overflow-y-auto" aria-label={t("notifications.title")}>

@@ -1,13 +1,16 @@
 // HESYD ONE — Modèle de données (CDC §14). Chaque table métier porte organizationId.
-// SQLite réel ; types réservés pour migration PostgreSQL/pgvector (embeddingJson).
+// PostgreSQL (Neon) en dev comme en prod — decision D23 (mission Vercel 2026-12).
+// embeddingJson : réservé à une future recherche vectorielle pgvector (D2/D25-bis).
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+  // Connexion DIRECTE (non poolée) réservée aux migrations — voir docs/DEPLOIEMENT-VERCEL.md §Neon.
+  directUrl = env("DIRECT_URL")
 }
 
 // ————— Référentiel & abonnement —————
@@ -254,7 +257,11 @@ model FileReception {
   messageTimestamp  DateTime?
   receivedAt        DateTime @default(now())
   caption           String?
-  rawPath           String?
+  // Métadonnées conservées dans Neon (D24) : la reprise ne dépend jamais
+  // de l'analyse d'un chemin de stockage. Repli : basename du rawPath historique.
+  originalFilename  String?
+  originalMime      String?
+  rawPath           String?   // référence objet : utfs://<fileKey> (UploadThing) ou chemin local dev
   source            String   // WHATSAPP, DEPOT_WEB, IMPORT_MANUEL, API
   status            String   @default("RECUE") // RECUE, EN_TRAITEMENT, TRAITEE, ERREUR_REPRENABLE, ERREUR_DEFINITIVE, REJETEE_JUSTIFIEE
   createdBy         String?

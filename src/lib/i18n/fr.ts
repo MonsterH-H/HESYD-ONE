@@ -81,7 +81,7 @@ export const fr: Record<string, string> = {
 
   // Vue d'ensemble
   "overview.bordereau": "Bordereau du jour",
-  "overview.registreNo": "Registre n°",
+  "overview.registreNo": "Registre du",
   "overview.stat.archived": "Documents archivés",
   "overview.stat.pending": "À traiter",
   "overview.stat.clients": "Clients actifs",
@@ -90,7 +90,6 @@ export const fr: Record<string, string> = {
   "overview.activity": "Activité récente",
   "overview.recentFiles": "Dernières réceptions",
   "overview.integrations": "État des intégrations",
-  "overview.chainTitle": "Chaîne de garde du dernier archivage",
   "overview.onboarding.title": "Mise en service en cours",
   "overview.onboarding.resume": "Reprendre",
 
@@ -150,11 +149,6 @@ export const fr: Record<string, string> = {
   "files.upload.caption": "Légende / note (optionnel)",
   "files.upload.submit": "Déposer et archiver",
   "files.depot_en_cours": "Dépôt en cours…",
-  "files.upload.progress": "Enregistrement de la réception…",
-  "files.upload.parse": "Lecture réelle du contenu…",
-  "files.upload.classify": "Classification et extraction…",
-  "files.upload.archive": "Archivage et confirmation de présence…",
-  "files.upload.index": "Indexation…",
   "files.upload.done": "Archivé — présence confirmée",
   "files.detail.title": "Fiche documentaire",
   "files.detail.original": "Nom d'origine",
@@ -168,6 +162,7 @@ export const fr: Record<string, string> = {
   "files.detail.receptions": "Réceptions",
   "files.detail.logs": "Journal de traitement",
   "files.detail.path": "Emplacement archivé",
+  "files.detail.download": "Télécharger le document",
   "files.detail.received": "Reçu",
   "files.detail.classified": "Classé",
   "files.detail.archived": "Archivé",
@@ -178,7 +173,6 @@ export const fr: Record<string, string> = {
   "files.empty": "Le registre est vide. Déposez un premier document.",
   "files.detail.receivedTimes": "reçu {n} fois",
   "category.NON_CLASSES": "Non classé",
-  "files.dedupNotice": "Doublon détecté : la réception est conservée, aucune copie physique supplémentaire.",
 
   // À traiter
   "inbox.title": "À traiter",
@@ -214,9 +208,8 @@ export const fr: Record<string, string> = {
   "assistant.empty": "Posez votre première question sur vos documents.",
   "assistant.thinking": "Mission en cours…",
   "assistant.transcribing": "Transcription en cours…",
+  "assistant.loadConvError": "Impossible de charger cette conversation.",
   "assistant.newConversation": "Nouvelle conversation",
-  "assistant.sourcesCount": "source(s)",
-  "assistant.stepsCount": "étape(s)",
   "assistant.conversations": "Conversations récentes",
   "assistant.noConversation": "Aucune conversation.",
   "assistant.example1": "Quel est le total des factures du client X ce mois-ci ?",
@@ -399,8 +392,7 @@ export const fr: Record<string, string> = {
   "admin.integrations.WHATSAPP_CLOUD": "WhatsApp Cloud API",
   "admin.integrations.POLAR": "Polar — paiement et abonnement",
   "admin.integrations.N8N": "n8n — reprise",
-  "admin.logs.note": "Entrées système récentes (notifications).",
-  "admin.logs.empty": "Aucune entrée pour le moment.",
+  "admin.integrations.UPLOADTHING": "UploadThing — stockage documentaire",
 
   // Communs
   "common.loading": "Chargement…",
@@ -412,7 +404,6 @@ export const fr: Record<string, string> = {
   "common.back": "Retour",
   "common.close": "Fermer",
   "common.date": "Date",
-  "common.time": "Heure",
   "common.none": "Aucun",
   "common.search": "Rechercher",
   "common.prev": "Précédent",
@@ -426,7 +417,6 @@ export const fr: Record<string, string> = {
   "common.palette.title": "Commandes",
   "common.palette.navigation": "Aller à",
   "common.palette.empty": "Aucune commande trouvée.",
-  "common.palette.goto": "Aller à : {vue}",
   "common.palette.upload": "Déposer un document",
   "common.palette.askAgent": "Demander à l'agent",
   "common.errorRequired": "Champ requis",
@@ -463,6 +453,7 @@ export const fr: Record<string, string> = {
 
   // Notifications
   "notifications.title": "Notifications",
+  "notifications.error": "Impossible de charger les notifications. Réessayez plus tard.",
   "notifications.empty": "Aucune notification.",
   "notifications.markRead": "Tout marquer comme lu",
 
@@ -470,6 +461,7 @@ export const fr: Record<string, string> = {
   "toast.archived": "Document archivé — présence confirmée",
   "toast.dedup": "Doublon : réception conservée, fichier déjà archivé",
   "toast.uploadError": "Échec de l'archivage : {cause}",
+  "toast.uploadAsync": "Réception enregistrée — traitement en cours, le registre se met à jour.",
   "toast.clientCreated": "Client créé",
   "toast.groupCreated": "Groupe créé — la collecte s'active à la première réception",
   "toast.imported": "Import terminé : {ok} ligne(s) importée(s), {ko} rejetée(s)",

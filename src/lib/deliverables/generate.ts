@@ -1,12 +1,16 @@
-import { promises as fs, createWriteStream } from "fs";
-import path from "path";
 import { db } from "@/lib/db";
 import { meterUsage, consumeCredits, creditsAvailable, CREDIT_COST } from "@/lib/quota";
+import { putObject, readObjectRef, verifyObjectAfterWrite } from "@/lib/storage/objects";
 
 /**
  * Livrables RÉELS : PDF (pdfkit), Excel (exceljs), Word (docx).
  * Versionnés, jamais écrasés (unicité org+titre+version), contrôle avant
- * remise effectué pour de vrai (fichier re-lu, taille > 0, sections présentes).
+ * remise effectué pour de vrai (octets relus depuis le stockage objet —
+ * UploadThing en production / fs local en dev, décision D24).
+ *
+ * Les fichiers sont générés EN MÉMOIRE (25 Mo max) puis déposés via la couche
+ * objet unifiée : plus AUCUNE écriture directe sous storage/ — compatible
+ * Vercel (fs non persistant), traçable, relisible.
  */
 
 export type DeliverableSection = {
@@ -23,10 +27,8 @@ export type DeliverableContent = {
   sources: { label: string; fileRef?: string }[];
 };
 
-const DELIVERABLE_ROOT = path.join(process.cwd(), "storage", "deliverables");
-
 function safeSegment(segment: string): string {
-  return segment.normalize("NFC").replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 70) || "livrable";
+  return segment.normalize("NFC").replace(/[\/\\:*?"<>|\x00-\x1f\x7f]/g, "_").trim().slice(0, 70) || "livrable";
 }
 
 async function nextVersion(organizationId: string, title: string): Promise<number> {
@@ -38,99 +40,85 @@ async function nextVersion(organizationId: string, title: string): Promise<numbe
   return (last?.version ?? 0) + 1;
 }
 
-/** Contrôle avant remise réel : ré-ouverture et vérifications objectives. */
-async function qualityCheck(fullPath: string, content: DeliverableContent, size: number): Promise<string> {
-  const stat = await fs.stat(fullPath);
-  if (stat.size !== size || stat.size === 0) throw new Error("controle_taille_ecoue");
-  const sections = content.sections.length;
-  const bullets = content.sections.reduce((n, s) => n + (s.bullets?.length ?? 0), 0);
-  const paragraphs = content.sections.reduce((n, s) => n + (s.paragraphs?.length ?? 0), 0);
-  const tables = content.sections.reduce((n, s) => n + (s.table ? 1 : 0), 0);
-  return `ouvert après écriture · ${size} octets · ${sections} sections · ${paragraphs} paragraphes · ${bullets} puces · ${tables} tableau(x) · sources citées : ${content.sources.length}`;
-}
+// ————— PDF (généré en mémoire, aucun fichier temporaire persistant) —————
 
-// ————— PDF —————
-
-async function generatePdf(content: DeliverableContent, filePath: string): Promise<number> {
+async function generatePdfBuffer(content: DeliverableContent): Promise<Buffer> {
   const PDFDocument = (await import("pdfkit")).default;
   const doc = new PDFDocument({ size: "A4", margins: { top: 64, bottom: 64, left: 56, right: 56 }, info: { Title: content.title } });
-  const stream = doc.pipe(createWriteStream(filePath));
-  await new Promise<void>((resolve, reject) => {
-    stream.on("finish", () => resolve());
-    stream.on("error", reject);
-    try {
-      // En-tête registre
-      doc.fontSize(9).fillColor("#8a7f72").text("HESYD ONE — REGISTRE DES LIVRABLES", { characterSpacing: 1 });
-      doc.moveTo(56, doc.y + 6).lineTo(539, doc.y + 6).lineWidth(0.8).strokeColor("#c9bfb2").stroke();
-      doc.moveDown(1.2);
-      doc.fontSize(22).fillColor("#1d1815").font("Helvetica-Bold").text(content.title, { align: "left" });
-      if (content.subtitle) {
-        doc.moveDown(0.3).fontSize(11).fillColor("#5d5347").font("Helvetica").text(content.subtitle);
-      }
-      const dateStr = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date());
-      doc.moveDown(0.5).fontSize(9).fillColor("#8a7f72").text(`Établi le ${dateStr} · document généré à partir des sources citées en fin de rapport`);
-      doc.moveDown(1.4);
-
-      for (const section of content.sections) {
-        if (section.heading) {
-          doc.moveDown(0.8).fontSize(13).fillColor("#54291d").font("Helvetica-Bold").text(section.heading);
-          doc.moveDown(0.4);
-        }
-        for (const p of section.paragraphs ?? []) {
-          doc.fontSize(10.5).fillColor("#1d1815").font("Helvetica").text(p, { align: "justify", lineGap: 2.4 });
-          doc.moveDown(0.5);
-        }
-        for (const b of section.bullets ?? []) {
-          doc.fontSize(10.5).fillColor("#1d1815").font("Helvetica").text("•  " + b, { indent: 14, lineGap: 2 });
-        }
-        if ((section.bullets?.length ?? 0) > 0) doc.moveDown(0.4);
-        if (section.table) {
-          const cols = section.table.headers.length;
-          const colWidth = (539 - 56 - 28) / Math.max(1, cols);
-          const startY = doc.y + 4;
-          doc.fontSize(9).font("Helvetica-Bold").fillColor("#1d1815");
-          section.table.headers.forEach((h, i) => {
-            doc.text(h, 56 + i * colWidth, startY, { width: colWidth - 6, ellipsis: true });
-          });
-          let y = startY + 14;
-          doc.font("Helvetica").fontSize(9);
-          for (const row of section.table.rows) {
-            if (y > 770) {
-              doc.addPage();
-              y = 70;
-            }
-            row.forEach((cell, i) => {
-              doc.text(String(cell).slice(0, 60), 56 + i * colWidth, y, { width: colWidth - 6, ellipsis: true });
-            });
-            y += 14;
-            doc.moveTo(56, y - 3).lineTo(539, y - 3).lineWidth(0.4).strokeColor("#e2dbd1").stroke();
-          }
-          doc.y = y + 6;
-        }
-      }
-
-      // Sources
-      if (content.sources.length) {
-        doc.addPage();
-        doc.fontSize(9).fillColor("#8a7f72").text("SOURCES UTILISÉES", { characterSpacing: 1 });
-        doc.moveDown(0.6);
-        doc.fontSize(9.5).fillColor("#1d1815");
-        for (const s of content.sources) {
-          doc.text(`— ${s.label}${s.fileRef ? ` (${s.fileRef})` : ""}`, { lineGap: 2 });
-        }
-      }
-      doc.end();
-    } catch (e) {
-      reject(e);
-    }
+  const chunks: Buffer[] = [];
+  const done = new Promise<void>((resolve, reject) => {
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve());
+    doc.on("error", reject);
   });
-  const stat = await fs.stat(filePath);
-  return stat.size;
+  // En-tête registre
+  doc.fontSize(9).fillColor("#8a7f72").text("HESYD ONE — REGISTRE DES LIVRABLES", { characterSpacing: 1 });
+  doc.moveTo(56, doc.y + 6).lineTo(539, doc.y + 6).lineWidth(0.8).strokeColor("#c9bfb2").stroke();
+  doc.moveDown(1.2);
+  doc.fontSize(22).fillColor("#1d1815").font("Helvetica-Bold").text(content.title, { align: "left" });
+  if (content.subtitle) {
+    doc.moveDown(0.3).fontSize(11).fillColor("#5d5347").font("Helvetica").text(content.subtitle);
+  }
+  const dateStr = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date());
+  doc.moveDown(0.5).fontSize(9).fillColor("#8a7f72").text(`Établi le ${dateStr} · document généré à partir des sources citées en fin de rapport`);
+  doc.moveDown(1.4);
+
+  for (const section of content.sections) {
+    if (section.heading) {
+      doc.moveDown(0.8).fontSize(13).fillColor("#54291d").font("Helvetica-Bold").text(section.heading);
+      doc.moveDown(0.4);
+    }
+    for (const p of section.paragraphs ?? []) {
+      doc.fontSize(10.5).fillColor("#1d1815").font("Helvetica").text(p, { align: "justify", lineGap: 2.4 });
+      doc.moveDown(0.5);
+    }
+    for (const b of section.bullets ?? []) {
+      doc.fontSize(10.5).fillColor("#1d1815").font("Helvetica").text("•  " + b, { indent: 14, lineGap: 2 });
+    }
+    if ((section.bullets?.length ?? 0) > 0) doc.moveDown(0.4);
+    if (section.table) {
+      const cols = section.table.headers.length;
+      const colWidth = (539 - 56 - 28) / Math.max(1, cols);
+      const startY = doc.y + 4;
+      doc.fontSize(9).font("Helvetica-Bold").fillColor("#1d1815");
+      section.table.headers.forEach((h, i) => {
+        doc.text(h, 56 + i * colWidth, startY, { width: colWidth - 6, ellipsis: true });
+      });
+      let y = startY + 14;
+      doc.font("Helvetica").fontSize(9);
+      for (const row of section.table.rows) {
+        if (y > 770) {
+          doc.addPage();
+          y = 70;
+        }
+        row.forEach((cell, i) => {
+          doc.text(String(cell).slice(0, 60), 56 + i * colWidth, y, { width: colWidth - 6, ellipsis: true });
+        });
+        y += 14;
+        doc.moveTo(56, y - 3).lineTo(539, y - 3).lineWidth(0.4).strokeColor("#e2dbd1").stroke();
+      }
+      doc.y = y + 6;
+    }
+  }
+
+  // Sources
+  if (content.sources.length) {
+    doc.addPage();
+    doc.fontSize(9).fillColor("#8a7f72").text("SOURCES UTILISÉES", { characterSpacing: 1 });
+    doc.moveDown(0.6);
+    doc.fontSize(9.5).fillColor("#1d1815");
+    for (const s of content.sources) {
+      doc.text(`— ${s.label}${s.fileRef ? ` (${s.fileRef})` : ""}`, { lineGap: 2 });
+    }
+  }
+  doc.end();
+  await done;
+  return Buffer.concat(chunks);
 }
 
 // ————— Excel —————
 
-async function generateXlsx(content: DeliverableContent, filePath: string): Promise<number> {
+async function generateXlsxBuffer(content: DeliverableContent): Promise<Buffer> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = "HESYD ONE";
@@ -171,13 +159,12 @@ async function generateXlsx(content: DeliverableContent, filePath: string): Prom
     col.width = Math.min(60, Math.max(18, headerLength ?? 24));
   });
   const buf = await wb.xlsx.writeBuffer();
-  await fs.writeFile(filePath, Buffer.from(buf));
-  return (await fs.stat(filePath)).size;
+  return Buffer.from(buf);
 }
 
 // ————— Word —————
 
-async function generateDocx(content: DeliverableContent, filePath: string): Promise<number> {
+async function generateDocxBuffer(content: DeliverableContent): Promise<Buffer> {
   const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, Table, TableRow, TableCell, WidthType } = await import("docx");
   type DocxChild = import("docx").Paragraph | import("docx").Table;
   const children: DocxChild[] = [];
@@ -215,8 +202,7 @@ async function generateDocx(content: DeliverableContent, filePath: string): Prom
 
   const doc = new Document({ sections: [{ children }] });
   const buf = await Packer.toBuffer(doc);
-  await fs.writeFile(filePath, Buffer.from(buf));
-  return (await fs.stat(filePath)).size;
+  return Buffer.from(buf);
 }
 
 // ————— Orchestration versionnée —————
@@ -234,20 +220,21 @@ export async function createDeliverable(params: {
     throw new Error("credits_insuffisants");
   }
   const version = await nextVersion(params.organizationId, params.content.title);
-  const dir = path.join(DELIVERABLE_ROOT, safeSegment(params.orgSlug));
-  await fs.mkdir(dir, { recursive: true });
   const ext = params.type === "PDF" ? "pdf" : params.type === "XLSX" ? "xlsx" : "docx";
   const fileName = `${safeSegment(params.content.title)}_v${version}.${ext}`;
-  const filePath = path.join(dir, fileName);
 
-  let size: number;
-  if (params.type === "PDF") size = await generatePdf(params.content, filePath);
-  else if (params.type === "XLSX") size = await generateXlsx(params.content, filePath);
-  else size = await generateDocx(params.content, filePath);
+  // Génération réelle en mémoire
+  const buffer =
+    params.type === "PDF"
+      ? await generatePdfBuffer(params.content)
+      : params.type === "XLSX"
+        ? await generateXlsxBuffer(params.content)
+        : await generateDocxBuffer(params.content);
 
-  const qc = await qualityCheck(filePath, params.content, size);
+  // Dépôt réel via la couche objet + relecture intégrale (contrôle avant remise)
+  const put = await putObject(`deliverables/${params.orgSlug}`, fileName, mimeOfExt(ext), buffer);
+  const qc = `${await verifyObjectAfterWrite(put.ref, buffer.length)} · ${params.content.sections.length} sections · sources citées : ${params.content.sources.length}`;
 
-  const rel = path.relative(process.cwd(), filePath);
   const deliverable = await db.deliverable.create({
     data: {
       organizationId: params.organizationId,
@@ -257,43 +244,46 @@ export async function createDeliverable(params: {
       version,
       status: "PRET",
       sourcesJson: JSON.stringify(params.content.sources),
-      filePath: rel,
-      sizeBytes: size,
+      filePath: put.ref,
+      sizeBytes: put.size,
       qualityCheck: qc,
       createdById: params.userId ?? null,
     },
   });
   await meterUsage({ organizationId: params.organizationId, userId: params.userId, nature: "LIVRABLE" });
   await consumeCredits(params.organizationId, gated, "CONSO_LIVRABLE", params.content.title);
-  return { id: deliverable.id, version, filePath: rel, sizeBytes: size, qualityCheck: qc };
+  return { id: deliverable.id, version, filePath: put.ref, sizeBytes: put.size, qualityCheck: qc };
 }
 
-export async function readDeliverable(relPath: string): Promise<Buffer> {
-  const root = path.join(process.cwd(), "storage", "deliverables");
-  const full = path.resolve(path.join(process.cwd(), relPath));
-  // Garde stricte par path.relative (audit P3 — un startsWith laissait passer
-  // les répertoires frères de préfixe, ex. /deliverables-autreorg).
-  const rel = path.relative(root, full);
-  if (rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("chemin_livrable_invalide");
-  return fs.readFile(full);
+function mimeOfExt(ext: string): string {
+  if (ext === "pdf") return "application/pdf";
+  if (ext === "xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 }
 
 /**
- * Lecteur sûr des factures et attestations (PDF écrits par le geste opérateur
- * dans storage/invoices). Double garde réelle :
- * 1. le chemin doit référencer une facture de CETTE organisation (base) ;
- * 2. path.relative contre la racine stricte storage/invoices — toute
- *    traversée (../, chemins absolus, liens hors racine) est refusée.
+ * Lecteur des octets d'un livrable — la garde d'appartenance à
+ * l'organisation est faite par la ROUTE (session ou lien signé HMAC),
+ * jamais par cette fonction.
  */
-export async function readInvoiceFile(organizationId: string, relPath: string): Promise<Buffer> {
+export async function readDeliverable(ref: string): Promise<Buffer> {
+  return readObjectRef(ref);
+}
+
+/**
+ * Lecteur sûr des factures et attestations (PDF des gestes opérateur,
+ * déposés via la couche objet D24). Double garde réelle :
+ * 1. le chemin doit référencer une facture de CETTE organisation (base) ;
+ * 2. toute référence doit appartenir à l'espace de stockage de l'application
+ *    (utfs://… pour UploadThing, sous storage/ pour le repli dev) —
+ *    aucune traversée hors racine possible.
+ */
+export async function readInvoiceFile(organizationId: string, ref: string): Promise<Buffer> {
   const known = await db.invoice.findFirst({
-    where: { organizationId, filePath: relPath },
+    where: { organizationId, filePath: ref },
     select: { id: true },
   });
   if (!known) throw new Error("facture_inconnue");
-  const root = path.join(process.cwd(), "storage", "invoices");
-  const full = path.resolve(path.join(process.cwd(), relPath));
-  const rel = path.relative(root, full);
-  if (rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("chemin_facture_invalide");
-  return fs.readFile(full);
+  if (!ref.startsWith("utfs://") && !ref.startsWith("storage/")) throw new Error("chemin_facture_invalide");
+  return readObjectRef(ref);
 }

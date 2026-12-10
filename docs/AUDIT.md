@@ -654,3 +654,103 @@ Les micro-labels `text-[10.5–12.5px]` restants relèvent du système de densit
 ### 17.5 État global inchangé
 
 Statuts d'intégration des §14-16 inchangés — aucune donnée externe nouvelle fournie, aucun statut promu sans preuve réelle. Technologies verrouillées intactes.
+
+---
+
+## §18 — Mission Vercel (audit + corrections, 2026-12-11)
+
+Mission : audit approfondi, correction, finalisation et préparation à la
+production Vercel (Neon PostgreSQL + UploadThing). Branche dédiée, PR de revue —
+aucun déploiement public ni migration destructive engagés sans autorisation.
+
+### 18.1 Audit d'entrée (4 agents + lecture directe)
+
+Découverte structurante : le dépôt était dans un état de **livraison Vercel
+interrompue** — `chunks/` contenait un patch git encodé (6/10 chunks) jamais
+appliqué, `DELIVERY_STATUS.md` était un placeholder, et les documentations
+décrivaient une architecture VPS/Docker/SQLite contradictoire avec la branche
+`phase-vercel-demo`. Le Dockerfile était cassé (copie d'un `tailwind.config.ts`
+supprimé) ; la baseline de migration était en dialecte SQLite (inapplicable sur
+PostgreSQL) ; `db:push --accept-data-loss` était un script de démarrage.
+
+Verdict des audits ciblés (routes, frontend, sécurité, infra) : **zéro P0** —
+backend « étonnamment honnête » (aucune donnée fictive, isolation
+organisationnelle systématique, webhooks signés, idempotence réelle), mais :
+
+- **P1** `getAuth()` ne charge que la PREMIÈRE adhésion — invitation d'un
+  utilisateur déjà membre d'une autre organisation = adhésion inaccessible ;
+- **P1** `/api/agent/chat` : `orderBy asc + take 10` renvoyait les 10 messages
+  les plus ANCIENS — amnésie de contexte au-delà de 10 messages ;
+- **P2** host-header poisoning du lien d'invitation (`/api/users`) ;
+- **P2** CSP avec `'unsafe-eval'` en production, pas de HSTS applicatif ;
+- **P3** ~22 défauts (codes HTTP, champs en dur, drapeaux incohérents,
+  échecs UI silencieux, sheets débordant sur mobile, contraste `--encre-3`
+  sous AA, ~26 composants UI morts, clés i18n mortes, état de store mort).
+
+### 18.2 Corrections livrées (branche de la présente PR)
+
+**Socle production** : Prisma `postgresql` + `DIRECT_URL`, baseline
+`0_init_postgres` régénérée + `migration_lock.toml` (D23) ; scripts db assainis
+(`db:push --accept-data-loss` SUPPRIMÉ, `db:deploy` ajouté — D28) ;
+`vercel.json` (région fra1 + Cron `/api/cron/tick` toutes les 10 min) ;
+`next.config.ts` : CSP sans `'unsafe-eval'` en production, HSTS applicatif,
+sortie standalone conditionnelle (Vercel détecté) ; `maxDuration` documenté
+sur les routes longues.
+
+**Stockage (D24/D25)** : couche objet unifiée `src/lib/storage/objects.ts` —
+UploadThing central (UTApi, ACL privée, `generateSignedURL`) + miroir Drive
+facultatif par organisation + repli fs dev explicite. Références `utfs://`
+persistées en base ; réceptions, archives, livrables et attestations migrent
+toutes par cette couche (plus AUCUNE écriture directe sous `storage/` en
+production) ; `FileReception` conserve nom + MIME d'origine ; nouvelle route
+`/api/files/[id]/download` (permissions serveur AVANT redirection vers URL
+signée 15 min, journal d'audit à chaque remise) ; état réel du connecteur
+exposé (`/api/integrations` + Admin → Intégrations).
+
+**Asynchrone (D26/D27)** : dépôt web = validation + réponse immédiate +
+pipeline dans `after()` ; reprise canonique par Vercel Cron (Bearer
+`CRON_SECRET`, temps constant) sur le worker existant (jobs idempotents,
+claims atomiques) ; Inngest évalué et NON retenu (système équivalent réel
+existant — décision documentée D27).
+
+**Corrections d'audit** : refus honnête `utilisateur_deja_membre_ailleurs`
+(invitation d'un existant multi-org) ; historique agent corrigé (10 messages
+les plus récents, ordre chronologique) ; conversations agent filtrées par
+`userId` ; `baseOrigin` → `appOriginFromRequest` (refus en production sans
+`APP_URL`) ; `forbidden` → 403 centralisé (15+ routes) ; filtre `status` des
+fichiers validé (fermé) ; `unread` compté sur l'ensemble ; drapeau
+`whatsappConfigured` aligné sur le connecteur ; origine des liens d'inscription
+résolue avant création de compte ; `verifyTotp` mort supprimé ; longueur de clé
+Drive validée ; champ `sources` factice supprimé de la fiche documentaire.
+
+**UX/UI** : 7 sheets latérales ne débordant plus sur mobile
+(`max-w-[calc(100vw-1.5rem)]`) ; états d'erreur explicites (intégrations,
+abonnement, notifications, chargement de conversation) ; token `--encre-3`
+relevé au niveau AA (clair et sombre) ; CTA « Déposer » ouvre réellement le
+panneau de dépôt (aperçu + palette ⌘K) ; `noopener,noreferrer` systématique ;
+« N° de registre » pseudo-donnée remplacé par la date réelle ; 26 composants UI
+morts, un état de store mort et des clés i18n mortes supprimés.
+
+**Nettoyage (D30)** : suppression de `chunks/` (livraison interrompue),
+`DELIVERY_STATUS.md` (placeholder), `examples/`, `mini-services/`,
+`download/`, `Caddyfile`, `Dockerfile`, `docker-compose.yml`, `nginx/`,
+scripts `backup.sh`/`restore.sh` (piste VPS), fichiers vides de `upload/`,
+`docs/DEPLOIEMENT.md` + `TECHNICAL_DOCUMENTATION_REVIEW.md` (remplacés) ;
+`.gitignore` dédupliqué.
+
+**Qualité (D29)** : Vitest (38 tests — vecteurs RFC 6238, scrypt,
+sanitisation/traversal, cron, liens signés HMAC, nommage d'archive) ; CI GitHub
+Actions (lint → tsc strict → tests → prisma validate → build) ; à la livraison :
+`tsc` 0 erreur, ESLint 0 erreur/0 avertissement, tests 38/38, build de
+production vérifié (Turbopack, 50 pages statiques, routes dynamiques).
+
+### 18.3 Ce qui reste externe (aucun statut promu sans preuve)
+
+Aucune intégration n'a été « testée réellement » sans identifiants : Neon
+(contrôle de migration à exécuter), UploadThing (token + ACL à activer),
+Google OAuth/Drive/Document AI, Azure AI Foundry, Polar, Resend, WhatsApp Meta,
+Sentry (DSN à provisionner). Les états affichés restent NON_CONFIGURE/dormant
+jusqu'à configuration réelle — la checklist de vérification post-déploiement
+figure dans `docs/DEPLOIEMENT-VERCEL.md` §5.6. Tests E2E navigateur (Playwright)
+et démonstration publique (`docs/DEMO.md`) : préparés/planifiés, à exécuter au
+déploiement.

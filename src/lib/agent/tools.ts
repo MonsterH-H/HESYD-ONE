@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { statArchivedFile } from "@/lib/storage/local";
+import { objectRefExists } from "@/lib/storage/objects";
 import { safeJsonParse } from "@/lib/helpers";
 import { createDeliverable } from "@/lib/deliverables/generate";
 
@@ -242,18 +242,18 @@ export const TOOLS: ToolDef[] = [
     description: "Vérifie la présence réelle d'un document archivé (preuve technique : fichier présent, taille).",
     risk: "FAIBLE",
     schema: `{ "fileId": "obligatoire" }`,
-    verify: "fs.stat réel ou métadonnées Drive",
+    verify: "vérification réelle de l'artefact (UploadThing/fs) ou métadonnées Drive",
     run: async (params, ctx) => {
       const file = await db.file.findFirst({ where: { id: String(params.fileId ?? ""), organizationId: ctx.organizationId } });
       if (!file) throw new Error("document_introuvable");
       if (file.status === "ARCHIVE" && file.confirmedByProof) {
         return { ok: true, summary: `« ${file.originalFilename} » archivé et confirmé`, data: { statut: file.status, preuve: file.confirmedByProof, chemin: file.archivedPath }, sources: [{ fileId: file.id, label: file.originalFilename, ref: file.archivedPath ?? undefined }], proof: file.confirmedByProof };
       }
-      const stat = file.archivedPath ? await statArchivedFile(file.archivedPath) : null;
-      if (stat?.exists) {
-        return { ok: true, summary: `« ${file.originalFilename} » présent (${stat.size} octets)`, data: { taille: stat.size }, sources: [{ fileId: file.id, label: file.originalFilename, ref: file.archivedPath ?? undefined }], proof: `fs.stat réel : ${stat.size} octets` };
+      const present = file.archivedPath ? await objectRefExists(file.archivedPath) : false;
+      if (present) {
+        return { ok: true, summary: `« ${file.originalFilename} » présent dans le stockage`, data: { reference: file.archivedPath }, sources: [{ fileId: file.id, label: file.originalFilename, ref: file.archivedPath ?? undefined }], proof: `vérification réelle de l'artefact : ${file.archivedPath}` };
       }
-      return { ok: false, summary: `« ${file.originalFilename} » introuvable dans le stockage — à vérifier`, data: { statut: file.status }, sources: [], proof: "vérification fs.stat réelle : absence" };
+      return { ok: false, summary: `« ${file.originalFilename} » introuvable dans le stockage — à vérifier`, data: { statut: file.status }, sources: [], proof: "vérification réelle de l'artefact : absence" };
     },
   },
   {

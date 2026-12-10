@@ -55,16 +55,10 @@ export function totpAt(secret: string, counter: number): string {
   return String(code % 1_000_000).padStart(6, "0");
 }
 
-/** Vérifie un code sur la fenêtre courante ± 1 pas (tolérance 30 s de dérive). */
-export function verifyTotp(secret: string, code: string): boolean {
-  const normalized = code.replace(/\s+/g, "");
-  if (!/^\d{6}$/.test(normalized)) return false;
-  const step = Math.floor(Date.now() / 30_000);
-  for (const drift of [-1, 0, 1]) {
-    if (totpAt(secret, step + drift) === normalized) return true;
-  }
-  return false;
-}
+// Note d'audit (mission Vercel) : verifyTotp(secret, code) — historiquement
+// jamais importée (seul crypto-vault.verifyTotpStep, constant-time + anti-rejeu,
+// est utilisé par les routes MFA) — a été SUPPRIMÉ : code mort comparant les codes
+// avec === (fuite théorique de timing, hygiene).
 
 export function otpauthUri(secret: string, email: string, issuer = "HESYD ONE"): string {
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(email)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;

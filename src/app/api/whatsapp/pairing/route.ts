@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { whatsappConfigured } from "@/lib/connectors/whatsapp";
 import { requireAuth } from "@/lib/auth";
 import { handle } from "@/lib/api";
 import { createPairing } from "@/lib/whatsapp-pairing";
@@ -37,7 +38,7 @@ export async function GET() {
         createdBy: names.get(p.userId) ?? "—",
       };
     });
-    return { pairings: visible, whatsappConfigured: Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) };
+    return { pairings: visible, whatsappConfigured: whatsappConfigured() };
   });
 }
 

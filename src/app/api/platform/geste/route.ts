@@ -105,21 +105,15 @@ async function issueAttestation(organizationId: string, orgName: string, orgSlug
   const number = `ATT-${year}-${String(count + 1).padStart(4, "0")}`;
 
   const PDFDocument = (await import("pdfkit")).default;
-  const { promises: fs } = await import("fs");
-  const path = await import("path");
-  const dir = path.join(process.cwd(), "storage", "invoices");
-  await fs.mkdir(dir, { recursive: true });
-  // Nom de fichier assaini : aucun séparateur ni caractère de traversal ne peut
-  // s'introduire via le slug ou le numéro d'attestation (défense en profondeur).
-  const safeBase = `${orgSlug}_${number}`.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/\.+/g, ".").slice(0, 120);
-  const filePath = path.join(dir, `${safeBase}.pdf`);
-
   const title = kind === "RESILIATION" ? "Attestation de résiliation" : "Attestation d'essai";
   const doc = new PDFDocument({ size: "A4", margins: { top: 72, bottom: 72, left: 64, right: 64 }, info: { Title: title } });
-  const stream = doc.pipe((await import("fs")).createWriteStream(filePath));
-  const done = new Promise<void>((resolve, reject) => {
-    stream.on("finish", () => resolve());
-    stream.on("error", reject);
+  // Génération EN MÉMOIRE puis dépôt via la couche objet (D24) : compatible Vercel
+  // (aucune écriture directe sous storage/), relisible et traçable.
+  const chunks: Buffer[] = [];
+  const collected = new Promise<void>((resolve, reject) => {
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve());
+    doc.on("error", reject);
   });
   doc.font("Helvetica-Bold").fontSize(20).fillColor("#1c1917").text(title, { align: "center" });
   doc.moveDown(0.6);
@@ -143,9 +137,16 @@ async function issueAttestation(organizationId: string, orgName: string, orgSlug
   doc.moveDown(2);
   doc.fontSize(9).fillColor("#57534e").text("Document généré par la plateforme HESYD ONE — le contenu ci-dessus fait foi sur l'état du registre à la date d'émission.", { align: "center" });
   doc.end();
-  await done;
+  await collected;
+  const buffer = Buffer.concat(chunks);
 
-  const stat = await fs.stat(filePath);
+  // Nom de fichier assaini : aucun séparateur ni caractère de traversal ne peut
+  // s'introduire via le slug ou le numéro d'attestation (défense en profondeur).
+  const safeBase = `${orgSlug}_${number}`.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/\.+/g, ".").slice(0, 120);
+  const { putObject, verifyObjectAfterWrite } = await import("@/lib/storage/objects");
+  const put = await putObject(`invoices/${orgSlug}`, `${safeBase}.pdf`, "application/pdf", buffer);
+  await verifyObjectAfterWrite(put.ref, buffer.length);
+
   const label = kind === "RESILIATION" ? `Attestation de résiliation — ${orgName}` : `Attestation d'essai — ${orgName}`;
   const invoice = await db.invoice.create({
     data: {
@@ -155,8 +156,8 @@ async function issueAttestation(organizationId: string, orgName: string, orgSlug
       label,
       amountCents: 0,
       status: "EMISE",
-      filePath: path.relative(process.cwd(), filePath),
-      sizeBytes: stat.size,
+      filePath: put.ref,
+      sizeBytes: buffer.length,
     },
   });
   return invoice;

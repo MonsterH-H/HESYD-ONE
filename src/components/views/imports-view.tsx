@@ -206,7 +206,7 @@ export function ImportsView() {
           <Button
             variant="outline"
             className="h-11"
-            onClick={() => window.open("/api/imports?template=csv")}
+            onClick={() => window.open("/api/imports?template=csv", "_blank", "noopener,noreferrer")}
           >
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
             {t("imports.modelCsv")}
@@ -214,7 +214,7 @@ export function ImportsView() {
           <Button
             variant="outline"
             className="h-11"
-            onClick={() => window.open("/api/imports?template=xlsx")}
+            onClick={() => window.open("/api/imports?template=xlsx", "_blank", "noopener,noreferrer")}
           >
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
             {t("imports.modelXlsx")}

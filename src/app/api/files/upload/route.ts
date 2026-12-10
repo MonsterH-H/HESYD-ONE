@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { handle } from "@/lib/api";
@@ -5,7 +6,16 @@ import { ingestDocument } from "@/lib/pipeline/ingest";
 
 const MAX_SIZE = 25 * 1024 * 1024;
 
-/** Dépôt web réel : multipart, validation complète, pipeline d'archivage confirmé. */
+export const dynamic = "force-dynamic";
+// Vercel : le traitement lourd (parse + OCR + classification + archivage) poursuit
+// APRÈS la réponse via after(), dans la limite de durée de la fonction
+// (300 s en plan Pro — 60 s en Hobby, à documenter). La reprise après incident est
+// assurée par le worker Cron (jobs RETRY_PROGRAMME), voir /api/cron/tick.
+export const maxDuration = 300;
+
+/** Dépôt web réel : multipart, validation complète, pipeline d'archivage confirmé.
+ *  La réponse revient immédiatement (réception acceptée) ; le pipeline documentaire
+ *  exécute en arrière-plan — le registre reflète l'état réel à chaque étape. */
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth();
@@ -43,19 +53,36 @@ export async function POST(req: Request) {
     }
 
     const data = Buffer.from(await file.arrayBuffer());
-    const result = await ingestDocument({
-      organizationId: auth.organization.id,
-      orgSlug: auth.organization.slug,
-      originalFilename: file.name,
-      mime: file.type || "application/octet-stream",
-      data,
-      source: "DEPOT_WEB",
-      clientId: resolvedClientId,
-      groupId: resolvedGroupId,
-      caption,
-      createdById: auth.user.id,
+
+    // Traitement APRÈS réponse (after — Next.js 16) : le client reçoit une
+    // confirmation de réception immédiate ; le pipeline persiste lui-même la
+    // réception (EN_TRAITEMENT) puis son état réel à chaque étape. En cas
+    // d'échec, la réception est marquée ERREUR_REPRENABLE par ingestDocument
+    // et le worker Cron la reprend (retryReception) — aucun traitement n'est
+    // perdu et aucun succès n'est déclaré sans preuve.
+    after(() => {
+      ingestDocument({
+        organizationId: auth.organization.id,
+        orgSlug: auth.organization.slug,
+        originalFilename: file.name,
+        mime: file.type || "application/octet-stream",
+        data,
+        source: "DEPOT_WEB",
+        clientId: resolvedClientId,
+        groupId: resolvedGroupId,
+        caption,
+        createdById: auth.user.id,
+      }).catch((e: unknown) => {
+        // Trace serveur honnête — l'état réel (réception/registre) est déjà
+        // persisté par le pipeline ; le Cron de reprise s'en chargera.
+        console.error("[upload] traitement en arrière-plan échoué:", e instanceof Error ? e.message : e);
+      });
     });
 
-    return result;
+    return {
+      status: "EN_TRAITEMENT",
+      async: true,
+      message: "reception_enregistree_traitement_en_cours",
+    };
   });
 }

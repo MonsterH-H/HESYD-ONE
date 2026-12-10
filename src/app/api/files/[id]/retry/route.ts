@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { handle } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
-import { readArchivedFile } from "@/lib/storage/local";
+import { readObjectRef } from "@/lib/storage/objects";
 import { archiveToConfiguredDestination } from "@/lib/storage/destination";
 
 /** Reprise réelle d'un archivage en erreur — repart du dernier état confirmé. */
@@ -28,7 +28,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
       select: { rawPath: true },
     });
     const rawRel = reception?.rawPath ?? `storage/received/${auth.organization.slug}/${file.originalFilename}`;
-    const data = await readArchivedFile(rawRel).catch(() => {
+    const data = await readObjectRef(rawRel).catch(() => {
       throw new Error("matiere_premiere_absente");
     });
     // Reprise vers la destination réellement configurée : le Drive du CLIENT si

@@ -60,7 +60,6 @@ local-*
 dev.log
 dev.out.log
 
-server.log
 # Skills directory
 /skills/
 # ————— Artefacts outils skills / agents — jamais dans le dépôt —————
@@ -74,7 +73,6 @@ skills-lock.json
 *.sqlite3
 /storage/*
 !/storage/.gitkeep
-/upload
-/download
 /tests
-/server.log
+/chunks/
+/backups/

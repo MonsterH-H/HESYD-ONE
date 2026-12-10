@@ -80,7 +80,7 @@ export const en: Record<string, string> = {
 
   // Overview
   "overview.bordereau": "Daily slip",
-  "overview.registreNo": "Register no.",
+  "overview.registreNo": "Register of",
   "overview.stat.archived": "Archived documents",
   "overview.stat.pending": "To handle",
   "overview.stat.clients": "Active clients",
@@ -89,7 +89,6 @@ export const en: Record<string, string> = {
   "overview.activity": "Recent activity",
   "overview.recentFiles": "Latest receptions",
   "overview.integrations": "Integration status",
-  "overview.chainTitle": "Chain of custody of the last archiving",
   "overview.onboarding.title": "Setup in progress",
   "overview.onboarding.resume": "Resume",
 
@@ -149,11 +148,6 @@ export const en: Record<string, string> = {
   "files.upload.caption": "Caption / note (optional)",
   "files.upload.submit": "Upload and archive",
   "files.depot_en_cours": "Uploading…",
-  "files.upload.progress": "Recording the reception…",
-  "files.upload.parse": "Real content reading…",
-  "files.upload.classify": "Classification and extraction…",
-  "files.upload.archive": "Archiving and presence confirmation…",
-  "files.upload.index": "Indexing…",
   "files.upload.done": "Archived — presence confirmed",
   "files.detail.title": "Document record",
   "files.detail.original": "Original name",
@@ -167,6 +161,7 @@ export const en: Record<string, string> = {
   "files.detail.receptions": "Receptions",
   "files.detail.logs": "Processing log",
   "files.detail.path": "Archived location",
+  "files.detail.download": "Download document",
   "files.detail.received": "Received",
   "files.detail.classified": "Classified",
   "files.detail.archived": "Archived",
@@ -177,7 +172,6 @@ export const en: Record<string, string> = {
   "files.empty": "The register is empty. Upload a first document.",
   "files.detail.receivedTimes": "received {n} times",
   "category.NON_CLASSES": "Unclassified",
-  "files.dedupNotice": "Duplicate detected: the reception is kept, no extra physical copy.",
 
   // Inbox
   "inbox.title": "To handle",
@@ -213,9 +207,8 @@ export const en: Record<string, string> = {
   "assistant.empty": "Ask your first question about your documents.",
   "assistant.thinking": "Mission in progress…",
   "assistant.transcribing": "Transcribing…",
+  "assistant.loadConvError": "Could not load this conversation.",
   "assistant.newConversation": "New conversation",
-  "assistant.sourcesCount": "source(s)",
-  "assistant.stepsCount": "step(s)",
   "assistant.conversations": "Recent conversations",
   "assistant.noConversation": "No conversation yet.",
   "assistant.example1": "What is the total of client X's invoices this month?",
@@ -398,8 +391,7 @@ export const en: Record<string, string> = {
   "admin.integrations.WHATSAPP_CLOUD": "WhatsApp Cloud API",
   "admin.integrations.POLAR": "Polar — payment and subscription",
   "admin.integrations.N8N": "n8n — recovery",
-  "admin.logs.note": "Recent system entries (notifications).",
-  "admin.logs.empty": "No entry yet.",
+  "admin.integrations.UPLOADTHING": "UploadThing — document storage",
 
   // Common
   "common.loading": "Loading…",
@@ -411,7 +403,6 @@ export const en: Record<string, string> = {
   "common.back": "Back",
   "common.close": "Close",
   "common.date": "Date",
-  "common.time": "Time",
   "common.none": "None",
   "common.search": "Search",
   "common.prev": "Previous",
@@ -425,7 +416,6 @@ export const en: Record<string, string> = {
   "common.palette.title": "Commands",
   "common.palette.navigation": "Go to",
   "common.palette.empty": "No matching command.",
-  "common.palette.goto": "Go to: {vue}",
   "common.palette.upload": "Upload a document",
   "common.palette.askAgent": "Ask the agent",
   "common.errorRequired": "Required field",
@@ -462,6 +452,7 @@ export const en: Record<string, string> = {
 
   // Notifications
   "notifications.title": "Notifications",
+  "notifications.error": "Could not load notifications. Please retry later.",
   "notifications.empty": "No notification.",
   "notifications.markRead": "Mark all as read",
 
@@ -469,6 +460,7 @@ export const en: Record<string, string> = {
   "toast.archived": "Document archived — presence confirmed",
   "toast.dedup": "Duplicate: reception kept, file already archived",
   "toast.uploadError": "Archiving failed: {cause}",
+  "toast.uploadAsync": "Reception recorded — processing in progress, the register updates itself.",
   "toast.clientCreated": "Client created",
   "toast.groupCreated": "Group created — collection activates on first reception",
   "toast.imported": "Import done: {ok} line(s) imported, {ko} rejected",

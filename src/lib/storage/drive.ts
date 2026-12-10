@@ -121,7 +121,13 @@ export async function driveUpload(
 function keyBytes(): Buffer {
   const raw = process.env.DRIVE_ENCRYPTION_KEY;
   if (!raw) throw new Error("DRIVE_ENCRYPTION_KEY_absente");
-  return Buffer.from(raw, "hex");
+  const buf = Buffer.from(raw, "hex");
+  // Correction d'audit : erreur honnête et immédiate (au lieu d'un échec
+  // createCipheriv brut à la première opération) si la clé n'est pas 32 octets.
+  if (buf.length !== 32) {
+    throw new Error(`DRIVE_ENCRYPTION_KEY_invalide: ${buf.length} octet(s) — 32 octets (64 caractères hex) attendus`);
+  }
+  return buf;
 }
 
 export function encryptToken(plain: string): string {

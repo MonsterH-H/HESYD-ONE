@@ -406,7 +406,7 @@ export function GroupsView() {
 
       {/* Sheet création / édition */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="right" className="w-[440px] sm:max-w-[440px]">
+        <SheetContent side="right" className="w-[440px] max-w-[calc(100vw-1.5rem)] sm:max-w-[440px]">
           <SheetHeader>
             <SheetTitle className="text-[18px] font-display">{edition ? t("groups.editTitle") : t("groups.add")}</SheetTitle>
             <SheetDescription>{edition ? edition.name : t("groups.subtitle")}</SheetDescription>

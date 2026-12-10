@@ -56,6 +56,7 @@ export function OverviewView() {
   const { t } = useI18n();
   const setView = useAppStore((s) => s.setView);
   const setDetailFileId = useAppStore((s) => s.setDetailFileId);
+  const setFilesDepositOpen = useAppStore((s) => s.setFilesDepositOpen);
   const setOnboardingOpen = useAppStore((s) => s.setOnboardingOpen);
   const [data, setData] = useState<DashboardData | null>(null);
   const [chargement, setChargement] = useState(true);
@@ -104,7 +105,10 @@ export function OverviewView() {
   }
 
   const c = data.counters;
-  const registreNo = new Date().toISOString().slice(0, 10);
+  // Correction d'audit : le « N° de registre » affichait la date du jour comme
+  // identifiant — pseudo-donnée supprimée. Le bordereau affiche la date réelle
+  // d'émission du registre, identifiée comme telle.
+  const dateJour = new Date().toLocaleDateString();
   const ob = data.onboarding;
   // Jauge de crédits : max réel du plan renvoyé par /api/dashboard (jamais une valeur en dur).
   const quotaMax = data.plan?.monthlyCredits ?? 0;
@@ -133,7 +137,7 @@ export function OverviewView() {
       <section className="rounded-lg border border-[var(--bordure)] bg-[var(--papier-leve)] px-6 py-5">
         <p className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground">{t("overview.bordereau")}</p>
         <p className="bordereau-num text-titre mt-1.5 leading-tight">
-          {t("overview.registreNo").toUpperCase()} {registreNo}
+          {t("overview.registreNo").toUpperCase()} {dateJour}
         </p>
       </section>
 
@@ -197,7 +201,10 @@ export function OverviewView() {
               icon={FileText}
               title={t("files.empty")}
               actionLabel={t("files.upload")}
-              onAction={() => setView("files")}
+              onAction={() => {
+                setView("files");
+                setFilesDepositOpen(true);
+              }}
             />
           </div>
         ) : (

@@ -109,7 +109,9 @@ type Invoice = {
 };
 
 const INVITE_ROLES = ["EMPLOYE", "ADMINISTRATEUR", "LECTEUR"] as const;
-const CONNECTORS = ["GOOGLE_DRIVE", "WHATSAPP_CLOUD", "POLAR", "N8N"] as const;
+// D24 : UPLOADTHING = stockage central documentaire ; STORAGE_LOCAL conservé
+// à titre informatif (repli dev). L'état affiché vient de /api/integrations.
+const CONNECTORS = ["UPLOADTHING", "GOOGLE_DRIVE", "WHATSAPP_CLOUD", "POLAR", "N8N"] as const;
 /** Pagination du journal d'audit — alignée sur la taille de page de /api/audit. */
 const AUDIT_PAGE_SIZE = 50;
 const TABS: { id: AdminTab; key: string }[] = [
@@ -208,6 +210,8 @@ export function AdminView() {
   const [invites, setInvites] = useState<Invite[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationData | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionData | null>(null);
+  const [erreurIntegrations, setErreurIntegrations] = useState(false);
+  const [erreurSubscription, setErreurSubscription] = useState(false);
   const [audit, setAudit] = useState<AuditData | null>(null);
   const [erreurAudit, setErreurAudit] = useState(false);
   const [auditPage, setAuditPage] = useState(1);
@@ -296,13 +300,19 @@ export function AdminView() {
     let vivant = true;
     if (adminTab === "team") queueMicrotask(() => void loadUsers());
     if (adminTab === "integrations") {
+      // Correction d'audit P2 : un échec réseau ne doit plus jamais être
+      // affiché comme un état « NON_CONFIGURE » dérivé — état d'erreur explicite.
       apiGet<IntegrationData>("/api/integrations").then((d) => {
-        if (vivant && d) setIntegrations(d);
+        if (!vivant) return;
+        if (d) setIntegrations(d);
+        setErreurIntegrations(!d);
       });
     }
     if (adminTab === "subscription") {
       apiGet<SubscriptionData>("/api/subscription").then((d) => {
-        if (vivant && d) setSubscription(d);
+        if (!vivant) return;
+        if (d) setSubscription(d);
+        setErreurSubscription(!d);
       });
       queueMicrotask(() => void loadInvoices());
     }
@@ -681,6 +691,17 @@ export function AdminView() {
       {adminTab === "integrations" && (
         <section id="panel-integrations" role="tabpanel" aria-labelledby="tab-integrations" className="vue-entree space-y-3">
           <SectionTitle>{t("admin.integrations")}</SectionTitle>
+          {integrations === null && erreurIntegrations && (
+            <EtatErreur
+              compact
+              onRetry={() =>
+                apiGet<IntegrationData>("/api/integrations").then((d) => {
+                  setIntegrations(d);
+                  setErreurIntegrations(!d);
+                })
+              }
+            />
+          )}
           <div className="registre border rounded-md bg-card" role="list">
             {CONNECTORS.map((connector) => {
               const status = statusFor(connector);
@@ -728,6 +749,18 @@ export function AdminView() {
       {adminTab === "subscription" && (
         <section id="panel-subscription" role="tabpanel" aria-labelledby="tab-subscription" className="vue-entree space-y-3">
           <SectionTitle>{t("admin.subscription")}</SectionTitle>
+
+          {subscription === null && erreurSubscription && (
+            <EtatErreur
+              compact
+              onRetry={() =>
+                apiGet<SubscriptionData>("/api/subscription").then((d) => {
+                  setSubscription(d);
+                  setErreurSubscription(!d);
+                })
+              }
+            />
+          )}
 
           {trial && trialDate && (
             <p className="text-[12.5px] leading-snug px-3 py-2.5 rounded-md" style={{ background: "var(--carton-fond)", color: "var(--carton)" }}>
@@ -831,7 +864,7 @@ export function AdminView() {
                     <Button
                       variant="outline"
                       className="h-11 px-3 shrink-0 text-[12px]"
-                      onClick={() => window.open(inv.downloadUrl ?? "")}
+                      onClick={() => window.open(inv.downloadUrl ?? "", "_blank", "noopener,noreferrer")}
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       {t("admin.subscription.invoice.download")}
@@ -1196,7 +1229,7 @@ export function AdminView() {
                   key={exp.entity}
                   variant="outline"
                   className="h-11 w-full justify-start px-4"
-                  onClick={() => window.open(`/api/export?entity=${exp.entity}`)}
+                  onClick={() => window.open(`/api/export?entity=${exp.entity}`, "_blank", "noopener,noreferrer")}
                 >
                   <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="truncate">{t(exp.key)}</span>
