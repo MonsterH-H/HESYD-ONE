@@ -754,3 +754,48 @@ jusqu'à configuration réelle — la checklist de vérification post-déploieme
 figure dans `docs/DEPLOIEMENT-VERCEL.md` §5.6. Tests E2E navigateur (Playwright)
 et démonstration publique (`docs/DEMO.md`) : préparés/planifiés, à exécuter au
 déploiement.
+
+---
+
+## §19 — Mission finalisation (E2E réels exécutés, 2026-12-11)
+
+Objectif : achever le dernier livrable en attente de §18.3 — les tests E2E
+navigateur (Playwright) couvrant les 16 scénarios métier minimaux — et verrouiller
+l'état de livraison avant déploiement.
+
+### 19.1 Suite E2E livrée et exécutée (2 exécutions complètes vertes)
+
+`e2e/` — harnais complet (`e2e/README.md`) : PostgreSQL de test embarqué
+(cluster neuf par exécution), `prisma migrate deploy`, seed des offres, serveur
+de **production** standalone démarré avec les variables honnêtes de test (aucun
+identifiant externe), attente de `/api/health`, teardown propre. Aucune donnée
+simulée : inscription, connexion, verrouillage (429), création de client, dépôt
+web (multipart + `after()`), pipeline documentaire complet (réception → parse →
+classification IA réelle → archivage confirmé sha256 → indexation), anti-
+déguisement, recherche/filtres, téléchargement (401/200/octets), isolation inter-
+organisations, routes protégées (401), cron signé (403/200), intégrations
+honnêtes (NON_CONFIGURE), accessibilité clavier WAI-ARIA + mobile 375 px.
+
+**16/16 scénarios passent** — deux exécutions complètes consécutives vertes ;
+CI : job `e2e` dédié (service postgres:16, Chromium, sans secret) sur toute PR.
+
+### 19.2 Défaut de production découvert et corrigé (D32)
+
+Le scénario 08 a révélé un défaut INVISIBLE au build : le traçage de fichiers
+de sortie n'embarquait pas `pdf.worker.mjs` (chargé dynamiquement par
+pdfjs-dist) — en exécution standalone comme dans les lambdas Vercel, **tout
+dépôt de PDF échouait** (PARSE en erreur, fichier A_VERIFIER, réception en
+erreur). Corrigé par `outputFileTracingIncludes` ciblé dans `next.config.ts`
+(routes upload / retry-reception / webhook whatsapp). Vérifié ensuite : PDF
+réel → PARSE OK → classification réelle → ARCHIVE confirmé (preuve
+`fs.stat` + sha256 re-vérifié) → INDEX. Illustration exacte de la règle de
+mission : un build réussi n'est pas une fonctionnalité vérifiée.
+
+### 19.3 État de livraison (verrouillé)
+
+- `tsc --noEmit` : 0 erreur · ESLint : 0 erreur / 0 avertissement.
+- Vitest : 38/38 · Playwright : 16/16 (2 exécutions) · build de production OK.
+- Verrous restants inchangés (§18.3) : aucune intégration externe testée sans
+  identifiants — Neon, UploadThing, Google OAuth/Drive/Document AI, Azure AI
+  Foundry, Polar, Resend, WhatsApp Meta, Sentry. Checklist de vérification
+  post-déploiement : `docs/DEPLOIEMENT-VERCEL.md` §5.6.

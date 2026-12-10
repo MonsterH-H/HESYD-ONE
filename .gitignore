@@ -76,3 +76,9 @@ skills-lock.json
 /tests
 /chunks/
 /backups/
+
+# e2e — artefacts locaux du harnais Playwright (cluster PG, runtime, rapports)
+.e2e/
+test-results/
+playwright-report/
+e2e/results/

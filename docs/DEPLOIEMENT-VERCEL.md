@@ -100,6 +100,10 @@ Règles d'accès implémentées (mission §5) :
 6. **Vérifications post-déploiement** (checklist exécutable) :
    - `GET /api/health` → 200 (manifeste + versions) ;
    - `GET /api/plans` → 3 plans réels (seed appliqué) ;
+   - (préalable local) `bun run test:e2e` vert — 16 scénarios métier réels
+     contre le build de production, dont le dépôt PDF complet
+     (voir `e2e/README.md` — ce scénario a révélé le défaut du worker
+     pdfjs corrigé dans `next.config.ts`) ;
    - création de compte + connexion + MFA TOTP fonctionnels ;
    - dépôt d'un document réel → statut ARCHIVE avec preuve ;
    - `/api/files/[id]/download` → redirection vers URL signée (15 min) ;
