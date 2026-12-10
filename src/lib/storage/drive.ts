@@ -1,12 +1,15 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
+import { driveRedirectUri } from "@/lib/canonical-url";
 
 /**
  * Connecteur Google Drive — implémentation REST réelle (OAuth 2.0 + upload multipart).
  * DORMANT sans variables d'environnement : l'API renvoie « identifiants requis »
  * et l'interface l'affiche honnêtement. Aucun faux succès n'est jamais produit.
  *
- * Variables attendues : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI,
+ * Variables attendues : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
  * DRIVE_ENCRYPTION_KEY (32 octets hex) pour chiffrer les refresh tokens au repos.
+ * Le redirect_uri est dérivé de APP_URL ({APP_URL}/api/integrations/drive/callback)
+ * et doit être déclaré à l'identique dans la console Google Cloud.
  */
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -17,7 +20,7 @@ const FILES_URL = "https://www.googleapis.com/drive/v3/files";
 export const DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.file"];
 
 export function driveConfigured(): boolean {
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI);
+  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && driveRedirectUri());
 }
 
 export function buildAuthorizeUrl(state: string): string {
@@ -43,7 +46,7 @@ export async function exchangeCodeForTokens(code: string): Promise<DriveTokens> 
       code,
       client_id: process.env.GOOGLE_CLIENT_ID ?? "",
       client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
-      redirect_uri: process.env.GOOGLE_REDIRECT_URI ?? "",
+      redirect_uri: driveRedirectUri(),
       grant_type: "authorization_code",
     }),
   });

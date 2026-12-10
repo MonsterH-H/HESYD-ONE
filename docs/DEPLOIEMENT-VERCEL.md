@@ -80,9 +80,10 @@ Règles d'accès implémentées (mission §5) :
 ## 5. Déploiement Vercel — procédure pas à pas
 
 1. **Importer le dépôt** sur vercel.com (Framework : Next.js — détecté). Root
-   Directory : racine du dépôt. `vercel.json` apporte : région `fra1`, Cron
-   `/api/cron/tick` toutes les 10 minutes (plan Pro ; en Hobby, le cron est
-   quotidien — voir §6).
+   Directory : racine du dépôt. `vercel.json` apporte la région `fra1` et le
+   Cron `/api/cron/tick` **quotidien à 03:00 UTC**, seule cadence acceptée par
+   le plan Hobby. Sur le plan Pro, passer l'expression à `*/10 * * * *` pour la
+   reprise toutes les 10 minutes (voir §6).
 2. **Variables d'environnement Production** (voir §8) : au minimum
    `DATABASE_URL`, `DIRECT_URL`, `APP_URL`, `PUBLIC_BASE_URL`,
    `UPLOADTHING_TOKEN`, `CRON_SECRET`.

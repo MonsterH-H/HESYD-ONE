@@ -8,6 +8,7 @@ import { n8nConfigured, N8N_REPRISE_WORKFLOW } from "@/lib/connectors/n8n";
 import { uploadThingConfigured } from "@/lib/storage/uploadthing";
 import { storageBackendInfo } from "@/lib/storage/objects";
 import { safeIntegrationConfig, safeJsonParse } from "@/lib/helpers";
+import { canonicalBaseUrl } from "@/lib/canonical-url";
 import { logAudit } from "@/lib/audit";
 import { randomBytes } from "crypto";
 
@@ -32,7 +33,7 @@ export async function GET() {
       UPLOADTHING: uploadThingConfigured(),
       STORAGE_LOCAL: stockage.backend === "LOCAL",
     };
-    const webhookUrl = `${process.env.PUBLIC_BASE_URL ?? ""}/api/webhook/whatsapp`;
+    const webhookUrl = `${canonicalBaseUrl()}/api/webhook/whatsapp`;
     return {
       connections: safeConnections,
       env,
@@ -41,7 +42,7 @@ export async function GET() {
         : { variablesRequises: ["WHATSAPP_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"], webhookUrl },
       driveSetup: env.GOOGLE_DRIVE
         ? { authorizeUrl: "/api/integrations/drive/authorize" }
-        : { variablesRequises: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI", "DRIVE_ENCRYPTION_KEY"] },
+        : { variablesRequises: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APP_URL", "DRIVE_ENCRYPTION_KEY"] },
       storageSetup: uploadThingConfigured()
         ? { backend: "UPLOADTHING", acl: "privée", telechargement: "URL signée 15 min via /api/files/[id]/download" }
         : {

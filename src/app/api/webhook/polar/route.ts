@@ -4,6 +4,7 @@ import { verifyPolarSignature, polarConfigured, applySubscriptionEvent, type Pol
 import { notify, logAudit } from "@/lib/audit";
 import { sendEmail, systemEmailHtml, resendConfigured } from "@/lib/connectors/resend";
 import { NextResponse } from "next/server";
+import { canonicalBaseUrl } from "@/lib/canonical-url";
 
 export const dynamic = "force-dynamic";
 
@@ -95,7 +96,7 @@ export async function POST(req: Request) {
         include: { user: { select: { email: true, name: true } } },
       });
       const ownerEmail = owner?.user?.email ?? null;
-      const base = process.env.PUBLIC_BASE_URL ?? process.env.APP_URL ?? "";
+      const base = canonicalBaseUrl();
 
       const messages: Record<string, { title: string; message: string; subject: string }> = {
         "subscription.active": {

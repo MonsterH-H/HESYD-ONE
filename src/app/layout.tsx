@@ -4,8 +4,9 @@ import "@fontsource-variable/instrument-sans";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { Providers } from "@/components/providers";
+import { canonicalBaseUrl } from "@/lib/canonical-url";
 
-const baseUrl = process.env.PUBLIC_BASE_URL ?? process.env.APP_URL ?? "http://localhost:3000";
+const baseUrl = canonicalBaseUrl() || "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),
