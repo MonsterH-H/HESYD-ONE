@@ -90,10 +90,10 @@ Règles d'accès implémentées (mission §5) :
    doit être POSÉ PAR VOUS dans l'env `CRON_SECRET` — Vercel signe chaque
    appel avec `Authorization: Bearer ${CRON_SECRET}`, la route compare en temps
    constant et refuse (403) sinon.
-4. **Build** : Vercel exécute `next build` (Turbopack) — le script package.json
-   `build` ne copie le standalone qu'en local/CI. Client Prisma généré au build
-   (`bunx prisma generate` — postinstall non requis, inclus dans le pipeline
-   Vercel par dépendance `prisma`).
+4. **Build** : Vercel exécute le script package.json `vercel-build`
+   (`prisma generate && next build`). Le script `build` ne copie le standalone
+   qu'en local/CI. `postinstall` régénère aussi le client Prisma après une
+   installation fraîche, pour que `bun run dev` fonctionne dès le clone.
 5. **Migration initiale** : depuis un poste disposant de `DIRECT_URL` :
    `bunx prisma migrate deploy` (crée le schéma complet — 39 modèles).
    Puis amorcer les plans : `DATABASE_URL=... bun scripts/seed-plans.ts`.

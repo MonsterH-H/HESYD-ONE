@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   reactStrictMode: false,
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   serverExternalPackages: ["pdfkit", "mammoth", "pdf-parse", "exceljs", "docx", "z-ai-web-dev-sdk", "uploadthing"],
   // En-têtes de sécurité applicatifs (audit P3 + mission Vercel 2026-12) :
   // - HSTS ajouté en production (derrière Vercel, TLS terminé par la plateforme) ;
