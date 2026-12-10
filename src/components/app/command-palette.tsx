@@ -43,8 +43,9 @@ export function CommandPalette() {
     ...(isPlatformAdmin ? (["platform"] as ViewId[]) : []),
   ];
 
-  const go = (v: ViewId) => {
+  const go = (v: ViewId, opts?: { openDeposit?: boolean }) => {
     setView(v);
+    if (opts?.openDeposit) useAppStore.getState().setFilesDepositOpen(true);
     setPaletteOpen(false);
   };
 
@@ -71,7 +72,7 @@ export function CommandPalette() {
         </CommandGroup>
         <CommandSeparator />
         <CommandGroup heading={t("common.actions")}>
-          <CommandItem value={t("common.palette.upload")} onSelect={() => go("files")}>
+          <CommandItem value={t("common.palette.upload")} onSelect={() => go("files", { openDeposit: true })}>
             <FileUp className="h-4 w-4 text-[var(--encre-3)]" aria-hidden="true" />
             <span>{t("common.palette.upload")}</span>
           </CommandItem>

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { handle, readJson } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
-import { readArchivedFile } from "@/lib/storage/local";
+import { readObjectRef } from "@/lib/storage/objects";
 import { archiveToConfiguredDestination } from "@/lib/storage/destination";
 
 const schema = z.object({
@@ -39,7 +39,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const rawRel = reception?.rawPath ?? `storage/received/${auth.organization.slug}/${file.originalFilename}`;
     let data: Buffer;
     try {
-      data = await readArchivedFile(rawRel);
+      data = await readObjectRef(rawRel);
     } catch {
       throw new Error("matiere_premiere_absente");
     }

@@ -49,6 +49,12 @@ export async function POST(req: Request) {
     const existing = await db.user.findUnique({ where: { email } });
     if (existing) throw new Error("email_deja_utilise");
 
+    // Correction d'audit : l'origine des liens e-mail est résolue AVANT toute
+    // création de compte — en production avec Resend configuré mais sans APP_URL,
+    // la requête échoue proprement : plus jamais de « compte fantôme » créé derrière
+    // une réponse d'erreur. Sans Resend, aucune origine n'est nécessaire.
+    const origin = resendConfigured() ? appOriginFromRequest(req) : null;
+
     const user = await db.user.create({
       data: {
         email,
@@ -66,7 +72,7 @@ export async function POST(req: Request) {
 
     if (resendConfigured()) {
       // Envoi réel via Resend : le lien n'est jamais révélé dans la réponse.
-      const link = `${appOriginFromRequest(req)}/verification-email?token=${verifyToken}`;
+      const link = `${origin}/verification-email?token=${verifyToken}`;
       const sent = await sendEmail({
         to: email,
         subject: "Vérification de votre adresse e-mail — HESYD ONE",

@@ -7,7 +7,7 @@
  * de tableau conservée volontairement.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, FileText, FileUp } from "lucide-react";
+import { Copy, Download, FileText, FileUp } from "lucide-react";
 import { useAppStore } from "@/store/app";
 import { useI18n } from "@/lib/i18n";
 import { apiGet } from "@/hooks/use-api";
@@ -105,6 +105,11 @@ type IngestResult = {
   error?: string;
 };
 
+/** Réponse du dépôt web (Vercel) : la réception est acceptée immédiatement,
+ *  le pipeline documentaire exécute en arrière-plan (after) — le registre
+ *  reflète l'état réel à chaque étape, rafraîchi ci-dessous. */
+type UploadAccepted = { status: string; async: boolean; message?: string };
+
 type ClientLite = { id: string; name: string; code: string; status: string };
 type GroupLite = { id: string; name: string; code: string; clientId: string };
 
@@ -159,6 +164,11 @@ export function FilesView() {
 
   // — Dépôt —
   const [uploadOpen, setUploadOpen] = useState(false);
+  // CTA « Déposer » (aperçu, palette) : le drapeau partagé ouvre DIRECTEMENT
+  // le panneau (prop open dérivée, aucun setState dans un effet) — le label
+  // et l'action coïncident enfin.
+  const filesDepositOpen = useAppStore((s) => s.filesDepositOpen);
+  const setFilesDepositOpen = useAppStore((s) => s.setFilesDepositOpen);
   const [fichier, setFichier] = useState<File | null>(null);
   const [uploadClient, setUploadClient] = useState("");
   const [uploadGroup, setUploadGroup] = useState("");
@@ -277,7 +287,7 @@ export function FilesView() {
 
     try {
       const res = await fetch("/api/files/upload", { method: "POST", body: fd });
-      const data = (await res.json().catch(() => ({}))) as IngestResult & { error?: string };
+      const data = (await res.json().catch(() => ({}))) as Partial<IngestResult> & Partial<UploadAccepted> & { error?: string };
       if (!res.ok) {
         const cause = data.error ?? t("common.errorNetwork");
         toast({
@@ -285,9 +295,18 @@ export function FilesView() {
           description: t("toast.uploadError").replace("{cause}", cause),
           variant: "destructive",
         });
+      } else if ((data as UploadAccepted).async) {
+        // Réception acceptée — traitement en arrière-plan : suivi honnête par
+        // rafraîchissements espacés du registre (aucune étape prédite, aucun
+        // pourcentage simulé : le statut réel du document fait foi).
+        toast({ description: t("toast.uploadAsync") });
+        setUploadEnCours(false);
+        for (const delay of [2500, 6000, 12000, 20000]) {
+          window.setTimeout(() => void chargerRegistre(), delay);
+        }
       } else {
         if (data.deduped) toast({ description: t("toast.dedup") });
-        if (data.status === "ARCHIVE") setResultat(data);
+        if (data.status === "ARCHIVE") setResultat(data as IngestResult);
         else if (data.error) {
           toast({
             title: t("common.error"),
@@ -512,7 +531,7 @@ export function FilesView() {
 
       {/* ——— Fiche documentaire ——— */}
       <Sheet open={!!detailFileId} onOpenChange={(v) => !v && fermerDetail()}>
-        <SheetContent side="right" className="w-[560px] sm:max-w-[560px]">
+        <SheetContent side="right" className="w-[560px] max-w-[calc(100vw-1.5rem)] sm:max-w-[560px]">
           {detailErreur && (
             <div className="px-4 py-6">
               <EtatErreur compact onRetry={rechargerDetail} />
@@ -621,6 +640,26 @@ export function FilesView() {
                   <span className="min-w-0 break-all text-right tnum">{detail.file.archivedPath ?? "—"}</span>
                 </div>
 
+                {/* Téléchargement réel — permissions vérifiées côté serveur, URL
+                    signée 15 min (UploadThing) ou flux direct (repli dev). */}
+                {detail.file.archivedPath && detail.file.status !== "REJETE_JUSTIFIE" && (
+                  <div className="mt-3">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-11 w-full gap-1.5"
+                      onClick={() => {
+                        // Ouverture initiée par l'utilisateur (autorisée) ;
+                        // aucun repli par navigation de page (lint Next).
+                        window.open(`/api/files/${detail.file.id}/download`, "_blank", "noopener,noreferrer");
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t("files.detail.download")}
+                    </Button>
+                  </div>
+                )}
+
                 {/* Champs extraits */}
                 {detail.extractions.length > 0 && (
                   <div className="mt-5">
@@ -701,8 +740,8 @@ export function FilesView() {
       </Sheet>
 
       {/* ——— Dépôt d'un document ——— */}
-      <Sheet open={uploadOpen} onOpenChange={fermerUpload}>
-        <SheetContent side="right" className="w-[440px] sm:max-w-[440px]">
+      <Sheet open={uploadOpen || filesDepositOpen} onOpenChange={(v) => { if (!v) { setFilesDepositOpen(false); fermerUpload(v); } }}>
+        <SheetContent side="right" className="w-[440px] max-w-[calc(100vw-1.5rem)] sm:max-w-[440px]">
           <SheetHeader className="pr-10">
             <SheetTitle className="text-[18px] font-display">{t("files.upload")}</SheetTitle>
             <SheetDescription>{t("files.subtitle")}</SheetDescription>

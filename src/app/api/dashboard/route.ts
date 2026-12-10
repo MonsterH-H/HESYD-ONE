@@ -4,6 +4,7 @@ import { handle } from "@/lib/api";
 import { creditBalance, monthlyUsageCount } from "@/lib/quota";
 import { driveConfigured } from "@/lib/storage/drive";
 import { whatsappConfigured } from "@/lib/connectors/whatsapp";
+import { uploadThingConfigured } from "@/lib/storage/uploadthing";
 import { polarConfigured } from "@/lib/connectors/polar";
 import { n8nConfigured } from "@/lib/connectors/n8n";
 import { safeIntegrationConfig } from "@/lib/helpers";
@@ -35,11 +36,16 @@ export async function GET() {
       onboarding?.storageConnected === true || connections.some((c) => c.connector === "STORAGE_LOCAL" && c.status === "CONNECTE");
     const onboardingComplet = onboarding ? { ...onboarding, storageConnected } : null;
 
-    const envStates = {
+    // Correction d'audit (P3) : connecteur inconnu → NON prêt par défaut
+    // (l'optimisme par défaut pouvait afficher « prêt » à tort). UploadThing
+    // (D24) est désormais dans la carte d'états réels.
+    const envStates: Record<string, boolean> = {
       GOOGLE_DRIVE: driveConfigured(),
       WHATSAPP_CLOUD: whatsappConfigured(),
       POLAR: polarConfigured(),
       N8N: n8nConfigured(),
+      UPLOADTHING: uploadThingConfigured(),
+      STORAGE_LOCAL: !uploadThingConfigured(),
     };
 
     return {
@@ -51,7 +57,7 @@ export async function GET() {
       integrations: connections.map((c) => ({
         connector: c.connector,
         status: c.status,
-        envReady: envStates[c.connector as keyof typeof envStates] ?? true,
+        envReady: envStates[c.connector] ?? false,
         // Masquage des secrets du configJson (audit P1) : jamais refreshTokenEnc,
         // state ou tout autre champ sensible — statuts seuls, preuves à l'appui.
         config: safeIntegrationConfig(c.connector, c.configJson),

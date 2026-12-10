@@ -12,9 +12,9 @@ l'ensemble du dépôt (AUDIT, AGENTS.md, commentaires du code) :
 
 | Document | Rôle | État dans le dépôt |
 |---|---|---|
-| `upload/hesyd_one_cdc_final.md` | Cahier des charges fonctionnel et technique v1.0 (les mentions « CDC §x » du dépôt y renvoient) | **Absent du dépôt** (vérifié par listing à la date de rédaction) — fourni par le commanditaire. `docs/AUDIT.md` (en-tête) en atteste la lecture intégrale ; `AGENTS.md` le cite également sous la variante `upload/hesyd_one_cdc_final (1).md` |
-| `upload/catalogue_skills_plugins_hesyd_one.md` (v4.0) | Catalogue de compétences / plugins par phase (Phases A, B, C) et référentiel de lot | **Absent du dépôt** — fourni par le commanditaire ; lecture intégrale attestée dans `docs/AUDIT.md` |
-| `upload/SKILL.md` | Processus « SaaS Module Gate » adopté pour la Phase C | **Absent du dépôt** — fourni par le commanditaire |
+| `upload/hesyd_one_cdc_final.md` | Cahier des charges fonctionnel et technique v1.0 (les mentions « CDC §x » du dépôt y renvoient) | **Présent dans le dépôt** (`upload/`, tracké — correction mission Vercel 2026-12 : les versions dupliquées vides ont été supprimées, `AGENTS.md` pointe désormais le fichier exact) |
+| `upload/catalogue_skills_plugins_hesyd_one.md` (v4.0) | Catalogue de compétences / plugins par phase (Phases A, B, C) et référentiel de lot | **Présent dans le dépôt** (`upload/`, tracké) |
+| `upload/SKILL.md` | Processus « SaaS Module Gate » adopté pour la Phase C | **Présent dans le dépôt** (`upload/`, tracké) |
 
 Les numéros de sections utilisés dans le code et la documentation (CDC §4,
 §7, §8, §11.6, §13.4, §14…) renvoient à ces documents. En cas de divergence

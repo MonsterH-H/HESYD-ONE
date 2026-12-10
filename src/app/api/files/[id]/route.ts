@@ -18,13 +18,16 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       db.processingLog.findMany({ where: { fileId: id, organizationId: auth.organization.id }, orderBy: { createdAt: "asc" } }),
       db.documentChunk.count({ where: { fileId: id, organizationId: auth.organization.id } }),
     ]);
+    // Correction d'audit : le champ `sources` retournait TOUJOURS un tableau
+    // vide codé en dur (stub cosmétique) — supprimé : l'API ne déclare que des
+    // données réelles. Les renvois de livrables/finances citent déjà leurs
+    // sources dans leurs propres réponses.
     return {
       file,
       extractions,
       receptions,
       logs,
       chunksCount,
-      sources: [] as { fileId: string; label: string }[],
     };
   });
 }

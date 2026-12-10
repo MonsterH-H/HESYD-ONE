@@ -279,7 +279,7 @@ export function InboxView() {
 
       {/* Correction de rattachement — panneau latéral, jamais de modale */}
       <Sheet open={Boolean(correctingFile)} onOpenChange={(v) => !v && setCorrectingFile(null)}>
-        <SheetContent side="right" className="w-[480px] sm:w-[520px] overflow-y-auto scroll-fin">
+        <SheetContent side="right" className="w-[480px] max-w-[calc(100vw-1.5rem)] sm:w-[520px] overflow-y-auto scroll-fin">
           <SheetHeader>
             <SheetTitle className="font-display">{t("inbox.correct")}</SheetTitle>
             <SheetDescription className="truncate">{correctingFile?.originalFilename}</SheetDescription>

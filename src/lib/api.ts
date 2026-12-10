@@ -44,6 +44,12 @@ export async function handle<T>(fn: () => Promise<T>): Promise<Response> {
     if (e instanceof AuthError) return apiError(e.message, e.status);
     if (e instanceof Error) {
       const msg = e.message;
+      // Corrections d'audit (mission Vercel 2026-12) : sémantique HTTP exacte.
+      // « forbidden » est lancé par ~15 routes via throw new Error("forbidden")
+      // quand le rôle est insuffisant — c’est une erreur d’AUTORISATION : 403,
+      // pas 400 (faux positifs WAF/SIEM sur les 400 sinon).
+      if (msg === "forbidden") return apiError("forbidden", 403);
+      if (msg === "auth_required") return apiError("auth_required", 401);
       if (/Unique constraint/i.test(msg)) return apiError("doublon_conflict", 409);
       // MINEURE-2 (audit) : le message réel est TOUJOURS loggé côté serveur
       // (jamais perdu) ; seules les erreurs d'infrastructure sont masquées au

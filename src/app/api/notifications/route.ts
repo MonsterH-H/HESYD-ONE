@@ -11,7 +11,16 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       take: 30,
     });
-    return { notifications, unread: notifications.filter((n) => !n.readAt).length };
+    // Correction d'audit : compteur non lu calculé sur l'ensemble des
+    // notifications de l'utilisateur (pas seulement les 30 dernières).
+    const unread = await db.notification.count({
+      where: {
+        organizationId: auth.organization.id,
+        readAt: null,
+        OR: [{ userId: null }, { userId: auth.user.id }],
+      },
+    });
+    return { notifications, unread };
   });
 }
 

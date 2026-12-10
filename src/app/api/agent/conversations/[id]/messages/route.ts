@@ -3,12 +3,15 @@ import { requireAuth } from "@/lib/auth";
 import { handle } from "@/lib/api";
 import { safeJsonParse } from "@/lib/helpers";
 
-/** Historique réel d'une conversation : messages, sources, missions liées. */
+/** Historique réel d'une conversation : messages, sources, missions liées.
+ *  Conversation personnelle (userId) — un membre ne lit pas celle d'un autre. */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const auth = await requireAuth();
     const { id } = await ctx.params;
-    const conversation = await db.conversation.findFirst({ where: { id, organizationId: auth.organization.id } });
+    const conversation = await db.conversation.findFirst({
+      where: { id, organizationId: auth.organization.id, userId: auth.user.id },
+    });
     if (!conversation) throw new Error("conversation_introuvable");
     const messages = await db.message.findMany({
       where: { conversationId: id, organizationId: auth.organization.id },

@@ -1,0 +1,46 @@
+# HESYD ONE — CI (décision D29, mission Vercel 2026-12)
+# Chaîne de qualité exécutée sur TOUTE PR vers main : installation reproductible
+# (bun, lockfile versionné), lint, type strict, tests unitaires, validation du
+# schéma Prisma, build de production. AUCUN secret de production n'est requis :
+# une DATABASE_URL factice suffit (le build ne se connecte pas à la base).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  qualite:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Installation reproductible (bun.lock)
+        run: bun install --frozen-lockfile
+
+      - name: Lint (ESLint)
+        run: bun run lint
+
+      - name: TypeScript strict (tsc --noEmit)
+        run: bun run typecheck
+
+      - name: Tests unitaires (Vitest)
+        run: bun run test
+
+      - name: Schéma Prisma valide (provider postgresql)
+        run: bunx prisma validate
+
+      - name: Client Prisma généré
+        run: bunx prisma generate
+
+      - name: Build de production
+        run: bun run build

@@ -7,10 +7,12 @@ import {
   isAudio,
   mimeMatchesExtension,
   MIME_OK,
+  sanitizeFilename,
   sha256HexBuf,
 } from "@/lib/helpers";
-import { persistReceivedRaw, statArchivedFile, type ArchiveTarget } from "@/lib/storage/local";
-import { archiveToConfiguredDestination } from "@/lib/storage/destination";
+import { putObjectWithCollisionAvoidance, readObjectRef } from "@/lib/storage/objects";
+import { type ArchiveTarget } from "@/lib/storage/local";
+import { archiveToConfiguredDestination, archivedArtifactExists } from "@/lib/storage/destination";
 import { parseDocument } from "@/lib/pipeline/parse";
 import { chunkText, classifyDocument, type Classification } from "@/lib/pipeline/classify";
 
@@ -132,6 +134,8 @@ export async function ingestDocument(params: IngestParams): Promise<IngestResult
             senderId: params.senderId ?? null,
             messageTimestamp: params.messageTimestamp ?? null,
             caption: params.caption?.slice(0, 2000),
+            originalFilename: params.originalFilename,
+            originalMime: params.mime,
             source: params.source,
             status: "EN_TRAITEMENT",
             createdBy: params.createdById ?? null,
@@ -146,7 +150,15 @@ export async function ingestDocument(params: IngestParams): Promise<IngestResult
     if (!mimeMatchesExtension(params.mime, params.originalFilename)) throw new Error("mime_extension_incoherente");
     if (!sniffSignature(params.mime, params.data)) throw new Error("signature_fichier_invalide");
 
-    const rawPath = await persistReceivedRaw(params.orgSlug, params.originalFilename, params.data);
+    // Persistance de la matière première AVANT tout traitement lourd (D24) :
+    // couche objet unifiée — UploadThing en production, fs local en dev.
+    const raw = await putObjectWithCollisionAvoidance(
+      `received/${params.orgSlug}`,
+      sanitizeFilename(params.originalFilename),
+      params.mime,
+      params.data,
+    );
+    const rawPath = raw.ref;
     await db.fileReception.update({ where: { id: reception.id }, data: { rawPath } });
     const sha = sha256HexBuf(params.data);
 
@@ -419,21 +431,18 @@ export async function ingestDocument(params: IngestParams): Promise<IngestResult
 
     if (repriseIndex) {
       // Reprise d'indexation : l'archivage a déjà été confirmé au premier passage —
-      // l'artefact conservé est re-vérifié réellement, jamais réécrit ni duplicaté.
-      const isDrive = file.archivedPath?.startsWith("drive://") ?? false;
-      const artefactPresent = file.archivedPath
-        ? isDrive
-          ? true // présence déjà confirmée par l'API Drive au premier archivage (preuve conservée)
-          : ((await statArchivedFile(file.archivedPath))?.exists ?? false)
-        : false;
+      // l'artefact conservé est re-vérifié réellement, jamais réécrit ni duplicaté
+      // (drive:// : présence confirmée par l'API Drive au premier archivage, preuve conservée).
+      const artefactPresent = await archivedArtifactExists(file.archivedPath);
       if (!file.archivedPath || !artefactPresent) throw new Error("artefact_archive_absent");
       archivedPath = file.archivedPath;
       storedName = file.storedFilename ?? file.originalFilename;
       proof = file.confirmedByProof ?? `artefact d'archivage conservé et vérifié : ${archivedPath}`;
     } else {
-      // Destination unique : Drive du CLIENT si connecté, sinon repli local honnête.
-      // Toutes les voies d'archivage (pipeline, correction, reprise) partagent la
-      // même destination — aucune voie ne contourne le Drive du client.
+      // Destination unique (D24) : UploadThing central + miroir Drive éventuel,
+      // sinon Drive seul si connecté, sinon repli local dev — via la même fonction.
+      // Toutes les voies d'archivage (pipeline, correction, reprise) partagent cette
+      // destination — aucune voie ne contourne la couche objet.
       const archived = await archiveToConfiguredDestination(org, target, params.originalFilename, params.mime, params.data);
       storedName = archived.storedFilename;
       archivedPath = archived.archivedPath;
@@ -585,6 +594,32 @@ export async function ingestDocument(params: IngestParams): Promise<IngestResult
   }
 }
 
+/** Extensions acceptées en reprise lorsque le MIME d'origine n'est pas conservé (réceptions historiques). */
+const MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  txt: "text/plain",
+  md: "text/markdown",
+  csv: "text/csv",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  webm: "audio/webm",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  m4a: "audio/mp4",
+  mp4: "audio/mp4",
+  json: "application/json",
+};
+
 /**
  * Reprise d'une réception — repart de la matière première conservée.
  * Deux cas réels : réception en erreur (ERREUR_REPRENABLE / ERREUR_DEFINITIVE) et
@@ -610,36 +645,21 @@ export async function retryReception(receptionId: string, organizationId: string
   const org = await db.organization.findUnique({ where: { id: organizationId } });
   if (!org) throw new Error("organisation_inconnue");
   if (!reception.rawPath) throw new Error("matiere_premiere_absente");
-  const { readArchivedFile } = await import("@/lib/storage/local");
-  const data = await readArchivedFile(reception.rawPath);
-  const storedName = reception.rawPath.split("/").pop() ?? "";
-  const ext = storedName.includes(".") ? storedName.slice(storedName.lastIndexOf(".") + 1).toLowerCase() : "";
-  const MIME_BY_EXT: Record<string, string> = {
-    pdf: "application/pdf",
-    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    txt: "text/plain",
-    md: "text/markdown",
-    csv: "text/csv",
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    webp: "image/webp",
-    gif: "image/gif",
-    bmp: "image/bmp",
-    tif: "image/tiff",
-    tiff: "image/tiff",
-    webm: "audio/webm",
-    mp3: "audio/mpeg",
-    wav: "audio/wav",
-    ogg: "audio/ogg",
-    oga: "audio/ogg",
-    m4a: "audio/mp4",
-    mp4: "audio/mp4",
-    json: "application/json",
-  };
-  const mime = MIME_BY_EXT[ext];
-  if (!mime) throw new Error(`extension_non_reprise:${ext || "inconnue"}`);
+  // Métadonnées conservées en base (D24) : nom/MIME d'origine, repli sur le
+  // basename du chemin local historique pour les réceptions antérieures.
+  const data = await readObjectRef(reception.rawPath);
+  const storedName =
+    reception.originalFilename ??
+    reception.rawPath.split("/").pop() ?? "";
+  const mime =
+    reception.originalMime ??
+    MIME_BY_EXT[
+      storedName.includes(".") ? storedName.slice(storedName.lastIndexOf(".") + 1).toLowerCase() : ""
+    ];
+  if (!mime) {
+    const ext = storedName.includes(".") ? storedName.slice(storedName.lastIndexOf(".") + 1).toLowerCase() : "";
+    throw new Error(`extension_non_reprise:${ext || "inconnue"}`);
+  }
 
   // Destination par défaut (même décision que le dépôt web) : une réception sans
   // rattachement est dirigée vers le groupe « Dépots directs » de l'organisation

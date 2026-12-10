@@ -324,7 +324,16 @@ export function AssistantView() {
     setActiveConvId(id);
     convIdRef.current = id;
     const data = await apiGet<{ messages: ChatMessage[]; tasks: TaskHist[] }>(`/api/agent/conversations/${id}/messages`);
-    if (!data) return;
+    if (!data) {
+      // Correction d'audit : plus d'échec silencieux — la conversation n'est pas
+      // écrasée, l'utilisateur est informé que l'historique n'a pas pu être chargé.
+      toast({
+        title: t("common.error"),
+        description: t("assistant.loadConvError"),
+        variant: "destructive",
+      });
+      return;
+    }
     const tasksById = new Map(data.tasks.map((tk) => [tk.id, tk]));
     setMessages(data.messages.map((m) => ({ ...m, sources: m.sources ?? [], statut: m.taskId ? tasksById.get(m.taskId)?.statut : undefined })));
     // restaurer le panneau mission avec le dernier statut réel de la conversation

@@ -98,7 +98,7 @@
   --papier-creuse: oklch(0.938 0.011 82);
   --encre: oklch(0.245 0.018 65);
   --encre-2: oklch(0.46 0.016 65);
-  --encre-3: oklch(0.62 0.014 70);
+  --encre-3: oklch(0.50 0.014 70); /* AA 4.5:1 minimum — audit contraste mission Vercel (était 0.62 ≈ 3.4:1) */
   --cachet: oklch(0.545 0.175 33);
   --cachet-fond: oklch(0.94 0.045 33);
   --ruban: oklch(0.51 0.065 120);
@@ -165,7 +165,7 @@
   --papier-creuse: oklch(0.155 0.010 75);
   --encre: oklch(0.905 0.012 85);
   --encre-2: oklch(0.640 0.014 80);
-  --encre-3: oklch(0.480 0.012 75);
+  --encre-3: oklch(0.700 0.012 75); /* AA 4.5:1 minimum — audit contraste mission Vercel (était 0.480 ≈ 2.7:1) */
   --cachet: oklch(0.635 0.170 33);
   --cachet-fond: oklch(0.30 0.060 33);
   --ruban: oklch(0.66 0.080 120);

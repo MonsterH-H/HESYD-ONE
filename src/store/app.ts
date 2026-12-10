@@ -63,8 +63,10 @@ type AppState = {
   paletteOpen: boolean;
   profileOpen: boolean;
   authFlow: AuthFlow;
-  selectedClientId: string | null;
   detailFileId: string | null;
+  /** Ouvre le panneau de dépôt de la vue Fichiers au montage (CTA « Déposer »
+   *  depuis l'aperçu/commande) — cohérence label ↔ action réelle. */
+  filesDepositOpen: boolean;
   onboardingOpen: boolean;
   setSession: (s: SessionState | null) => void;
   setSessionLoaded: (v: boolean) => void;
@@ -75,8 +77,8 @@ type AppState = {
   setPaletteOpen: (v: boolean) => void;
   setProfileOpen: (v: boolean) => void;
   setAuthFlow: (f: AuthFlow) => void;
-  setSelectedClientId: (id: string | null) => void;
   setDetailFileId: (id: string | null) => void;
+  setFilesDepositOpen: (v: boolean) => void;
   setOnboardingOpen: (v: boolean) => void;
   refreshSession: () => Promise<void>;
   logout: () => Promise<void>;
@@ -99,8 +101,8 @@ export const useAppStore = create<AppState>((set) => ({
   paletteOpen: false,
   profileOpen: false,
   authFlow: null,
-  selectedClientId: null,
   detailFileId: null,
+  filesDepositOpen: false,
   onboardingOpen: false,
   setSession: (s) => set({ session: s }),
   setSessionLoaded: (v) => set({ sessionLoaded: v }),
@@ -125,8 +127,8 @@ export const useAppStore = create<AppState>((set) => ({
   setPaletteOpen: (v) => set({ paletteOpen: v }),
   setProfileOpen: (v) => set({ profileOpen: v }),
   setAuthFlow: (f) => set({ authFlow: f }),
-  setSelectedClientId: (id) => set({ selectedClientId: id }),
   setDetailFileId: (id) => set({ detailFileId: id }),
+  setFilesDepositOpen: (v) => set({ filesDepositOpen: v }),
   setOnboardingOpen: (v) => set({ onboardingOpen: v }),
   refreshSession: async () => {
     try {

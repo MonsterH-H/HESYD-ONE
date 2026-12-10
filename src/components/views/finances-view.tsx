@@ -885,7 +885,7 @@ export function FinancesView() {
 
       {/* ——— Création manuelle ——— */}
       <Sheet open={creationOpen} onOpenChange={fermerCreation}>
-        <SheetContent side="right" className="w-[420px] sm:max-w-[420px]">
+        <SheetContent side="right" className="w-[420px] max-w-[calc(100vw-1.5rem)] sm:max-w-[420px]">
           <SheetHeader>
             <SheetTitle className="text-[18px] font-display">{t("finances.add")}</SheetTitle>
             <SheetDescription>{t("finances.form.description")}</SheetDescription>

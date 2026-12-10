@@ -16,12 +16,14 @@ HESYD ONE : agent IA spécialisé documents, vendu par abonnement à des organis
 10. **Design** : tokens OKLCH (`--papier`, `--encre`, `--cachet`...), Fraunces (titres) + Instrument Sans (texte), un seul bouton primaire par écran, listes-registres denses, signature = cachet d'archivage + chaîne de garde. Voir `design/system.md`.
 
 ## Environnement
-- Next.js 16 App Router + TypeScript, Prisma SQLite (`db/custom.db`), Tailwind 4, shadcn/ui New York.
+- Next.js 16 App Router + TypeScript, Prisma 6 + **PostgreSQL (Neon)** — provider `postgresql`, migrations versionnées (`docs/MIGRATIONS.md`), Tailwind 4, shadcn/ui New York.
+- Stockage documentaire : couche objet unifiée — **UploadThing central** (ACL privée, URL signées) + repli fs dev explicite (`HESYD_STORAGE=local`), miroir Drive par organisation (D24).
 - Une seule page visible : `/` (landing public + application authentifiée en vues clientes). API sous `/api/*` (Route Handlers, pas de server actions).
-- `bun run dev` (port 3000, log `dev.log`). `bun run lint` avant de terminer une tranche.
-- L'agent vit dans le backend Next.js. Scheduler réel in-process avec verrous DB (n8n : contrat signé, dormant).
+- `bun run dev` (port 3000, log `dev.log`). Avant de terminer une tranche : `bun run lint` && `bun run typecheck` && `bun run test`.
+- L'agent vit dans le backend Next.js. Reprise : worker interne (jobs `ProcessingJob`, verrous atomiques) déclenché par **Vercel Cron** `/api/cron/tick` (Bearer `CRON_SECRET`) — n8n optionnel, non canonique (D26/D27).
+- Déploiement : Vercel (voir `docs/DEPLOIEMENT-VERCEL.md`). CI GitHub Actions : lint, tsc, tests, prisma validate, build.
 
 ## Démarrage de session
 1. Lire `AGENTS.md`, `DECISIONS.md`, `A_CONFIRMER.md`.
-2. Ne recharger que la section du cahier utile à la tâche (`upload/hesyd_one_cdc_final (1).md`).
+2. Ne recharger que la section du cahier utile à la tâche (`upload/hesyd_one_cdc_final.md`).
 3. Avancer par tranches verticales ; compter-rendu final ≤ 5 lignes.

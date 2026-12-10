@@ -10,8 +10,8 @@ HESYD ONE reçoit vos documents (WhatsApp direct via l'API Meta officielle, dép
 
 | Capacité | Réalité exécutée |
 |---|---|
-| Collecte multicanale | WhatsApp direct (Meta Cloud API), dépôt web, dossier surveillé Drive |
-| Classement et archivage | Hiérarchie Client → Groupe → Catégorie → Année → Mois ; statut `ARCHIVE` uniquement après preuve (fsstat, sha256 re-vérifié) |
+| Collecte multicanale | WhatsApp direct (Meta Cloud API), dépôt web (asynchrone Vercel), dossier surveillé Drive |
+| Classement et archivage | Hiérarchie Client → Groupe → Catégorie → Année → Mois ; statut `ARCHIVE` uniquement après preuve (API UploadThing/Drive, sha256) |
 | Compréhension documentaire | Lecture réelle des tranches indexées, OCR, extraction de champs, résumés |
 | Questions-réponses sourcées | Réponse + fichiers + extraits ; chaque appel d'outil est prouvé (durée, requête SQL réelle) |
 | Livrables | PDF, Excel, Word générés à la demande, sourcés, versionnés |
@@ -47,25 +47,33 @@ Les exploitants déclarés dans `PLATFORM_ADMIN_EMAILS` accèdent à un espace s
 - **Réponse de l'agent renvoyée sur WhatsApp** : la réponse finale (avec sources) et les accusés d'archivage (avec preuve) sont réellement envoyés dans le canal.
 - Requiert les identifiants Meta (E1) pour l'exécution réelle — le code est complet et dormant, jamais simulé.
 
-## Démarrage rapide
+## Démarrage rapide (PostgreSQL requis — Neon en dev comme en prod, décision D23)
 
 ```bash
-# 1. Dépendances
+# 1. Dépendances (lockfile versionné)
 bun install
 
-# 2. Schéma de base de données (SQLite réel)
-bun run db:push
+# 2. Base : créer une base Postgres locale OU une branch Neon de dev
+#    puis dans .env :
+#    DATABASE_URL=postgresql://...  (chaîne poolée)
+#    DIRECT_URL=postgresql://...     (connexion directe, migrations)
 
-# 3. Catalogue d'offres (TRIAL / STANDARD / ENTREPRISE)
-bun run scripts/seed-plans.ts
+# 3. Schéma (migrations versionnées, jamais de db push --accept-data-loss)
+bunx prisma migrate deploy
 
-# 4. Lancer le serveur de développement
+# 4. Catalogue d'offres (TRIAL / STANDARD / ENTREPRISE)
+DATABASE_URL=$DATABASE_URL bun scripts/seed-plans.ts
+
+# 5. Lancer le serveur de développement
 bun run dev        # http://localhost:3000
 
-# 5. Qualité
-bun run lint
-bunx tsc --noEmit
+# 6. Qualité (les mêmes portes que la CI)
+bun run lint && bun run typecheck && bun run test
 ```
+
+**Déploiement Vercel + Neon + UploadThing** : procédure complète dans
+[`docs/DEPLOIEMENT-VERCEL.md`](docs/DEPLOIEMENT-VERCEL.md) (migrations :
+[`docs/MIGRATIONS.md`](docs/MIGRATIONS.md)).
 
 ### Variables d'environnement
 
@@ -73,7 +81,9 @@ Copier `.env.example` vers `.env` puis compléter. Chaque intégration déclare 
 
 | Variable | Rôle |
 |---|---|
-| `DATABASE_URL` | SQLite en dev (`file:./db/custom.db`) ; **Neon PostgreSQL en production** |
+| `DATABASE_URL` + `DIRECT_URL` | **Neon PostgreSQL en dev comme en production** (poolée + directe) |
+| `UPLOADTHING_TOKEN` | **Stockage documentaire central** (ACL privée, URL signées 15 min — voir `docs/DEPLOIEMENT-VERCEL.md`) |
+| `CRON_SECRET` | Déclencheur Vercel Cron `/api/cron/tick` (reprise des traitements) |
 | `APP_URL` / `PUBLIC_BASE_URL` | URL canonique (OAuth, webhooks, liens e-mail) — requise en production |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth Google (connexion PKCE + Drive, deux flux distincts) |
 | `GOOGLE_REDIRECT_URI` | Callback OAuth Drive |
@@ -91,12 +101,13 @@ Copier `.env.example` vers `.env` puis compléter. Chaque intégration déclare 
 
 | Document | Contenu |
 |---|---|
-| `docs/AUDIT.md` | Audit réel complet : exigences → statuts prouvés, blocages externes E1–E8, missions de finalisation |
-| `docs/TECHNICAL_DOCUMENTATION_REVIEW.md` | Registre de lecture des documentations officielles (URLs, sections, contrats, limites) par intégration |
-| `docs/DEPLOIEMENT.md` | Déploiement VPS (Docker, Nginx, migrations Neon, sauvegarde/restauration) |
+| `docs/AUDIT.md` | Audit réel complet — dont §18 : audit & corrections de la mission Vercel (2026-12) |
+| `docs/DEPLOIEMENT-VERCEL.md` | Déploiement Vercel + Neon + UploadThing, variables, rollback, diagnostic |
+| `docs/MIGRATIONS.md` | Migrations versionnées PostgreSQL (baseline, premier déploiement, rollback) |
+| `docs/DEMO.md` | Architecture de la démonstration publique isolée (non publiée) |
 | `docs/SPECIFICATIONS.md` · `docs/MODULES.md` | Cahier des charges détaillé et définition de « terminé » par module |
 | `AGENTS.md` · `DECISIONS.md` · `A_CONFIRMER.md` | Conventions du dépôt, décisions d'architecture verrouillées, points à confirmer |
-| `n8n/workflows/*.json` | Workflows d'orchestration exportés, versionnés, alignés sur le contrat signé |
+| `n8n/workflows/*.json` | Workflows d'orchestration optionnels (le Cron Vercel est le mécanisme canonique de reprise — D26) |
 
 ## Architecture
 
@@ -109,12 +120,18 @@ src/
   components/        # Landing + application (registre éditorial, cachet signé, marque
                      # vectorielle, espace légal in-app : À propos / CGU / Confidentialité)
   lib/               # auth (scrypt/sessions), oauth-google (PKCE), provisioning,
-                     # pipeline (parse → classify → archive → index), quota, audit,
-                     # connecteurs (document-ai, polar, resend, whatsapp, n8n, drive)
+                     # pipeline (validation → sha256 → parse/OCR → classification →
+                     # archivage prouvé → indexation), quota, audit, connecteurs
+                     # (document-ai, polar, resend, whatsapp, n8n, drive)
+  lib/storage/       # couche objet unifiée : UploadThing central (D24) + miroir
+                     # Drive + repli fs dev — références utfs:// en base
   store/             # état client Zustand — espaces Documents / Console opérateur / Plateforme
 prisma/schema.prisma # tables métier indexées, chaque ligne porte organization_id
-db/                  # SQLite (jamais commitée)
-storage/             # archives réelles (jamais commitées)
+prisma/migrations/  # migrations versionnées PostgreSQL (baseline 0_init_postgres)
+storage/            # repli dev uniquement (jamais commité) — voir .gitignore
+tests/              # tests unitaires Vitest (crypto, TOTP RFC 6238, sanitisation,
+                     # cron, liens signés, nommage d'archive)
+.github/workflows/  # CI : lint → tsc → tests → prisma validate → build
 ```
 
 ### Les deux espaces
@@ -125,11 +142,17 @@ storage/             # archives réelles (jamais commitées)
 ### Chaîne de garde documentaire
 
 ```
-Réception → Persistance immédiate (WebhookEvent/FileReception)
-          → PARSE → CLASSIFY → ARCHIVE (preuve fsstat + sha256)
+Réception → Persistance immédiate (WebhookEvent/FileReception + matière première)
+          → PARSE → OCR (Google Document AI, unique moteur)
+          → CLASSIFY (Azure AI Foundry / repli GLM journalisé)
+          → ARCHIVE (UploadThing ACL privée + preuve API — miroir Drive facultatif)
           → INDEX (tranches + mots-clés)
 Statuts : Recu → Classé → Archivé (cachet) → Indexé
 ```
+
+Téléchargement : `/api/files/[id]/download` — permissions vérifiées serveur,
+redirection vers une URL signée expirant en 15 minutes (jamais d'URL de
+stockage nue).
 
 Un statut n'est jamais affirmé par un modèle : il est **calculé à partir d'une preuve**.
 

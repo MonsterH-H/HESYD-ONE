@@ -33,7 +33,15 @@ export async function POST(req: Request) {
     if (!parsed.success) throw new Error("message_invalide");
 
     let conversationId = parsed.data.conversationId;
-    if (!conversationId || !(await db.conversation.findFirst({ where: { id: conversationId, organizationId: auth.organization.id } }))) {
+    // Correction d'audit P1-2 (mission Vercel) : les conversations sont
+    // personnelles (userId) — un membre de l'organisation ne peut ni écrire
+    // ni lire celle d'un autre, même à org identique.
+    if (
+      !conversationId ||
+      !(await db.conversation.findFirst({
+        where: { id: conversationId, organizationId: auth.organization.id, userId: auth.user.id },
+      }))
+    ) {
       const conv = await db.conversation.create({
         data: { organizationId: auth.organization.id, userId: auth.user.id, channel: "WEB", title: parsed.data.message.slice(0, 60) },
       });
@@ -44,12 +52,17 @@ export async function POST(req: Request) {
       data: { organizationId: auth.organization.id, conversationId, role: "user", content: parsed.data.message },
     });
 
-    const history = await db.message.findMany({
+    // Correction d'audit P1 (amnésie de contexte) : les 10 messages les PLUS
+    // RÉCENTS sont chargés (desc) puis remis en ordre chronologique — avant,
+    // asc+take 10 renvoyait les 10 plus ANCIENS et l'agent perdait tout
+    // contexte au-delà de 10 messages.
+    const recent = await db.message.findMany({
       where: { conversationId, organizationId: auth.organization.id },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take: 10,
       select: { role: true, content: true },
     });
+    const history = recent.reverse();
 
     const conversationIdResolved = conversationId;
     const encoder = new TextEncoder();

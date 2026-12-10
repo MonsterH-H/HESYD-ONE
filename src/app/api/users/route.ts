@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { handle, readJson } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
+import { appOriginFromRequest } from "@/lib/oauth-google";
 import { resendConfigured, sendEmail, systemEmailHtml } from "@/lib/connectors/resend";
 
 const inviteSchema = z.object({
@@ -16,13 +17,11 @@ const patchSchema = z.object({
   status: z.enum(["ACTIF", "DESACTIVE"]).optional(),
 });
 
-/** URL canonique de l'app (convention oauth-google) : APP_URL sinon en-têtes de la requête. */
+/** URL canonique de l'app : appOriginFromRequest (convention partagée) — en
+ *  production sans APP_URL, on REFUSE de bâtir un lien d'invitation sur un
+ * Host falsifiable (audit P2 : host-header poisoning → phishing/fuite du jeton). */
 function baseOrigin(req: Request): string {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, "");
-  const url = new URL(req.url);
-  const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host;
-  return `${proto}://${host}`;
+  return appOriginFromRequest(req);
 }
 
 /** Invitation réelle : jeton à usage unique avec expiration, quota du plan vérifié.
@@ -41,6 +40,18 @@ export async function POST(req: Request) {
       where: { organizationId: auth.organization.id, user: { email } },
     });
     if (existingMembership) throw new Error("membre_deja_present");
+
+    // Correction d'audit P1-1 (mission Vercel) : getAuth() résout l'organisation
+    // par la PREMIÈRE adhésion — un utilisateur déjà membre d'une AUTRE
+    // organisation obtiendrait une adhésion inutilisable (jamais accessible).
+    // Le multi-organisations (sélecteur) n'étant pas implémenté, l'invitation
+    // d'un utilisateur déjà membre est REFUSÉE honnêtement — jamais un accès
+    // silencieusement inopérant.
+    const targetUser = await db.user.findUnique({ where: { email } });
+    if (targetUser) {
+      const otherMemberships = await db.membership.count({ where: { userId: targetUser.id } });
+      if (otherMemberships > 0) throw new Error("utilisateur_deja_membre_ailleurs");
+    }
 
     const plan = await db.plan.findUnique({ where: { code: (await db.subscription.findUnique({ where: { organizationId: auth.organization.id } }))?.planCode ?? "TRIAL" } });
     const members = await db.membership.count({ where: { organizationId: auth.organization.id } });

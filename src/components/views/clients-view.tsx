@@ -383,7 +383,7 @@ export function ClientsView() {
 
       {/* Sheet création / édition */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="right" className="w-[420px] sm:max-w-[420px]">
+        <SheetContent side="right" className="w-[420px] max-w-[calc(100vw-1.5rem)] sm:max-w-[420px]">
           <SheetHeader>
             <SheetTitle className="text-[18px] font-display">{edition ? t("clients.editTitle") : t("clients.add")}</SheetTitle>
             <SheetDescription>{edition ? `${edition.code} — ${edition.name}` : t("clients.subtitle")}</SheetDescription>
@@ -438,7 +438,7 @@ export function ClientsView() {
 
       {/* Fiche client */}
       <Sheet open={!!fiche} onOpenChange={(v) => !v && setFiche(null)}>
-        <SheetContent side="right" className="w-[480px] sm:max-w-[480px]">
+        <SheetContent side="right" className="w-[480px] max-w-[calc(100vw-1.5rem)] sm:max-w-[480px]">
           {fiche && (
             <>
               <SheetHeader>

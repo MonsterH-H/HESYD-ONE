@@ -140,7 +140,7 @@ export function DeliverablesView() {
 
   /** Téléchargement réel via lien relatif signé (exp + sig), renvoyé par l'API. */
   const telecharger = (d: Deliverable) => {
-    window.open(`/api/deliverables/${d.downloadUrl}`);
+    window.open(`/api/deliverables/${d.downloadUrl}`, "_blank", "noopener,noreferrer");
   };
 
   const toggleSource = (id: string) => {

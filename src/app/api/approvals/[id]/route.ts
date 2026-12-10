@@ -70,8 +70,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         const mimeType = String(preview.mimeType ?? "application/octet-stream");
         if (!sourcePath || !dossier || !fileName) throw new Error("apercu_depot_drive_incomplet");
         if (!sourcePath.startsWith("storage/")) throw new Error("chemin_source_invalide");
-        const { readArchivedFile } = await import("@/lib/storage/local");
-        const data = await readArchivedFile(sourcePath);
+        const { readObjectRef } = await import("@/lib/storage/objects");
+        const data = await readObjectRef(sourcePath);
         const { refreshAccessToken, driveEnsureFolder, driveUpload } = await import("@/lib/storage/drive");
         const token = await refreshAccessToken(config.refreshTokenEnc);
         let parentId: string = config.rootFolderId;
