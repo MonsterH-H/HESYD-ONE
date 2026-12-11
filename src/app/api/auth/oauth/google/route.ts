@@ -17,8 +17,13 @@ import {
  * httpOnly éphémères, redirige vers la page de consentement Google réelle.
  */
 export async function GET(req: Request) {
-  const origin = appOriginFromRequest(req);
-  const fail = (code: string) => NextResponse.redirect(`${origin}/?auth_error=${code}`);
+  const fail = (code: string) => NextResponse.redirect(new URL(`/?auth_error=${code}`, req.url));
+  let origin: string;
+  try {
+    origin = appOriginFromRequest(req);
+  } catch {
+    return fail("app_url_non_configuree");
+  }
 
   if (!googleConfigured()) {
     return fail("google_non_configure");

@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { handle } from "@/lib/api";
 import { polarConfigured, createCheckoutSession } from "@/lib/connectors/polar";
-import { canonicalBaseUrl } from "@/lib/canonical-url";
+import { appOriginFromRequest } from "@/lib/oauth-google";
 
 /** Checkout réel via page hébergée Polar — dormant honnête sans identifiants. */
 export async function POST(req: Request) {
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     const plan = await db.plan.findUnique({ where: { code: planCode } });
     if (!plan || plan.priceMonthlyCents <= 0) throw new Error("offre_inconnue");
 
-    const base = canonicalBaseUrl() || "http://localhost:3000";
+    const base = appOriginFromRequest(req);
     const result = await createCheckoutSession({
       planCode: plan.code,
       organizationId: auth.organization.id,

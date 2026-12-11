@@ -6,10 +6,10 @@ import { Toaster } from "@/components/ui/toaster";
 import { Providers } from "@/components/providers";
 import { canonicalBaseUrl } from "@/lib/canonical-url";
 
-const baseUrl = canonicalBaseUrl() || "http://localhost:3000";
+const baseUrl = canonicalBaseUrl();
 
 export const metadata: Metadata = {
-  metadataBase: new URL(baseUrl),
+  metadataBase: baseUrl ? new URL(baseUrl) : undefined,
   title: {
     default: "HESYD ONE — Agent documentaire",
     template: "%s · HESYD ONE",

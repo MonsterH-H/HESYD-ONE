@@ -42,11 +42,14 @@ export async function POST(req: Request) {
         return Response.json({ error: "trop_de_tentatives", retryAfterSeconds: rl.retryAfterSeconds }, { status: 429 });
       }
 
+      // Origine résolue avant émission du token (cf. forgot-password).
+      const origin = resendConfigured() ? appOriginFromRequest(req) : null;
+
       const token = await issueAuthToken(user.id, "VERIFICATION_EMAIL");
 
       if (resendConfigured()) {
         // Envoi réel via Resend : le lien n'est jamais révélé dans la réponse.
-        const link = `${appOriginFromRequest(req)}/verification-email?token=${token}`;
+        const link = `${origin}/verification-email?token=${token}`;
         const sent = await sendEmail({
           to: user.email,
           subject: "Vérification de votre adresse e-mail — HESYD ONE",
