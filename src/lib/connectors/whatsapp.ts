@@ -38,6 +38,37 @@ export function verifyWhatsAppSignature(rawBody: string, signatureHeader: string
 
 export type WhatsAppMedia = { id: string; mimeType: string; filename?: string; caption?: string };
 
+/**
+ * Extension cohérente avec le MIME RÉEL du média (D36, audit §21). Meta ne
+ * fournit pas de nom de fichier pour image/audio/video — l'ancien code
+ * forçait `image-<id>.jpg` quel que soit le MIME : un GIF (`image/gif`,
+ * pourtant en liste blanche) échouait mimeMatchesExtension → réception en
+ * ERREUR, aucun accusé, aucun fichier — perte silencieuse de document pour
+ * tous les médias non-JPEG (et non-Ogg pour la voix).
+ */
+const EXT_PAR_MIME: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+  "image/tiff": "tiff",
+  "audio/ogg": "ogg",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/aac": "m4a",
+  "audio/amr": "amr",
+  "audio/wav": "wav",
+  "audio/webm": "webm",
+  "video/mp4": "mp4",
+  "video/3gpp": "3gp",
+};
+
+export function extForMime(mimeType: string): string | null {
+  const base = mimeType.split(";")[0].trim().toLowerCase();
+  return EXT_PAR_MIME[base] ?? null;
+}
+
 export type WhatsAppInboundMessage = {
   messageId: string;
   from: string;
@@ -75,14 +106,17 @@ export function parseWebhookPayload(payload: unknown): WhatsAppInboundMessage[] 
         if (type === "text") msg.text = String((raw.text as Record<string, unknown>)?.body ?? "");
         if (type === "audio" || type === "image" || type === "video") {
           const mediaObj = (raw[type] as Record<string, unknown>) ?? {};
+          const mimeType = String(mediaObj.mime_type ?? "application/octet-stream");
           msg.media = {
             id: String(mediaObj.id ?? ""),
-            mimeType: String(mediaObj.mime_type ?? "application/octet-stream"),
+            mimeType,
             caption: mediaObj.caption ? String(mediaObj.caption) : undefined,
           };
-          if (type === "audio") msg.media.filename = `audio-${id}.ogg`;
-          if (type === "image") msg.media.filename = `image-${id}.jpg`;
-          if (type === "video") msg.media.filename = `video-${id}.mp4`;
+          // D36 — le nom dérivé du média porte l'extension du MIME RÉEL
+          // (image/gif → .gif, audio/mpeg → .mp3…) : le pipeline mime↔extension
+          // ne rejette plus des médias par ailleurs autorisés.
+          const ext = extForMime(mimeType) ?? (type === "image" ? "jpg" : type === "audio" ? "ogg" : "mp4");
+          msg.media.filename = `${type}-${id}.${ext}`;
         }
         if (type === "document") {
           const doc = (raw.document as Record<string, unknown>) ?? {};

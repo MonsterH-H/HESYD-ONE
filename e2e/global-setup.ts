@@ -286,6 +286,10 @@ export default async function globalSetup() {
       CRON_SECRET: cronSecret,
       HESYD_STORAGE: "local", // repli développement explicite (HESYD_STORAGE, D24)
       DRIVE_ENCRYPTION_KEY: "e2e".repeat(32), // 64 hex — AES-256-GCM des secrets TOTP/Drive
+      // D36 (audit §21) : secret de signature des liens fourni par
+      // l'environnement — comme en production Vercel (LINK_SECRET), jamais
+      // écrit sur le FS (lecture seule) ; valeur de test fixe et honnête.
+      LINK_SECRET: "e2e-link-secret-local-0123456789abcdef",
       // Mission auth (2026-12) : connecteur Resend « configuré » vers le
       // récepteur local — la politique de vérification e-mail stricte
       // s'applique réellement (inscriptions sans session, connexion

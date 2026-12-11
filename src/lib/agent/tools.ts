@@ -467,11 +467,16 @@ export const TOOLS: ToolDef[] = [
       if (!match) throw new Error("configuration_non_comprise");
       const cfg = JSON.parse(match[0]) as { nom?: string; template?: string; cronExpr?: string; focus?: string };
       const template = ["RAPPORT_HEBDO", "RAPPORT_MENSUEL", "RAPPEL_MANQUANTS", "PERSONNALISEE"].includes(String(cfg.template)) ? String(cfg.template) : "PERSONNALISEE";
-      const cronExpr = /^\d[\d*,\-\/]*\s+\d[\d*,\-\/]*\s+\*[\d*,\-\/]*\s+\*\s+[\d*,\-\/]+$/.test(String(cfg.cronExpr ?? "")) ? String(cfg.cronExpr) : "0 9 * * 1";
-      const { cronDue } = await import("@/lib/scheduler");
-      if (!cronDue(cronExpr, new Date(2026, 0, 5, 9, 0)) && !cronDue(cronExpr, new Date(2026, 0, 6, 9, 0))) {
-        // garde-fou doux : le cron reste accepté mais doit matcher au moins un jour testé — sinon repli sûr
-        if (!/^\S+\s+\S+\s+\S+\s+\S+\s+\S+$/.test(cronExpr)) throw new Error("cron_invalide");
+      // D36 (audit §21) — validation STRUCTURELLE (validateCron) au lieu d'une
+      // regex qui n'acceptait que jourDuMois=étoile et mois=étoile : un cron
+      // MENSUEL (« 0 9 1 * * ») était silencieusement RÉÉCRIT en « 0 9 * * 1 »
+      // (hebdomadaire) — ~4× le burn de crédits prévu et des rapports jamais
+      // demandés. Invalide → erreur honnête cron_invalide (l'outil échoue
+      // proprement, le modèle réessaie) — plus jamais de substitution sourde.
+      const { validateCron } = await import("@/lib/scheduler");
+      const cronExpr = String(cfg.cronExpr ?? "").trim();
+      if (!cronExpr || !validateCron(cronExpr)) {
+        throw new Error(`cron_invalide:${String(cfg.cronExpr ?? "").slice(0, 40)}`);
       }
       const automation = await db.automation.create({
         data: {
@@ -544,11 +549,14 @@ export const TOOLS: ToolDef[] = [
         return { ok: false, summary: "Aucune opération financière trouvée pour ce filtre — rien n'est inventé, le registre reste vide pour ce périmètre", data: { total: 0, parStatut: {} }, sources: [], proof: "lecture réelle du registre FinancialOperation (0 ligne)" };
       }
       // Agrégats réels par statut × devise — jamais une somme déclarée par le modèle.
+      // D36 (audit §21) — les agrégats sont exprimés en EUROS (le grand livre
+      // interne est en centimes) : avant, le modèle recevait des centimes bruts
+      // et présentait « 1 250 000 € » pour 12 500,00 €.
       const parStatut: Record<string, Record<string, number>> = {};
       for (const r of filtered) {
         const dev = r.currency || "???";
         parStatut[r.status] ??= {};
-        parStatut[r.status][dev] = (parStatut[r.status][dev] ?? 0) + (r.amountCents ?? 0);
+        parStatut[r.status][dev] = (parStatut[r.status][dev] ?? 0) + Math.round((r.amountCents ?? 0) / 100);
       }
       const top = filtered.slice(0, 20).map((r) => ({
         label: r.label,

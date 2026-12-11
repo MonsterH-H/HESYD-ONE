@@ -26,7 +26,9 @@ Reprises d'`AGENTS.md` (« Règles non négociables ») et du CDC — aucune
 négociation, aucune exception silencieuse :
 
 1. **Zéro simulation.** Tout ce qui tourne est réel : base, fichiers,
-   parsing, OCR (VLM), LLM (GLM via z-ai-web-dev-sdk), quotas, génération de
+   parsing, OCR (Google Document AI unique moteur), LLM (Azure AI Foundry en
+   production — directive commanditaire : FOUNDRY et non Z.AI ; GLM sandbox
+   uniquement en repli hors production), quotas, génération de
    livrables. Les connecteurs externes sans identifiants (Meta WhatsApp,
    Google Drive, Polar, n8n) sont des implémentations réelles **dormantes** :
    ils affichent « identifiants requis », jamais un faux succès.

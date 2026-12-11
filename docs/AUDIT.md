@@ -118,7 +118,7 @@ Légende : `ABSENT` / `FAÇADE` / `PARTIEL` / `COMPLET PROUVÉ` (commande + rés
 
 | Exigence | Statut | Preuve / raison |
 |---|---|---|
-| Boucle d'agent réelle (GLM via z-ai-web-dev-sdk), protocole JSON, max 6 étapes | COMPLET | `agent/runner.ts` |
+| Boucle d'agent réelle (Azure AI Foundry en production ; GLM/z-ai-web-dev-sdk repli sandbox uniquement), protocole JSON, max 6 étapes | COMPLET | `agent/runner.ts`, `ai/provider.ts` (production sans Azure = erreur franche) |
 | Outils typés réels avec vérification de réussite | COMPLET (8 outils) | rechercher, lire, calculer, somme, statistiques, vérifier stockage, générer livrable, lister clients/groupes |
 | Statut final calculé par le système à partir des preuves | COMPLET | Jamais déclaré par le modèle (CDC §7.12 respecté) |
 | Réponses sourcées (sources vérifiées contre la base) | COMPLET | Vérification des `sourceFiles` déclarés |
@@ -905,3 +905,38 @@ Harnais adapté : `APP_URL` canonique non locale (comme une production
 réelle), navigation des scénarios par chemin relatif, assertion que le lien
 de l'e-mail est bâti sur l'origine canonique. Vérifications réexécutées après
 fusion : tsc 0, ESLint 0/0, Vitest 44/44, Playwright 17/17.
+
+## §21 — Fiabilisation complète (D36, 2026-12-11, branche `mission-auth-ux-production`)
+
+Correctifs de fiabilité de fond — chacun corrige un défaut réel constaté à la lecture du code, aucun statut promu sans preuve :
+
+1. **Approbations — claim atomique avant exécution** (`approvals/[id]/route.ts`) : `updateMany` conditionnel `EN_ATTENTE → EN_TRAITEMENT` avant toute exécution. Deux décisions concurrentes (deux onglets, rejeu API) ne peuvent plus doubler l'action réelle (double envoi WhatsApp, double dépôt Drive, double livrable). Un échec d'exécution rétablit `EN_ATTENTE` (re-décidable honnêtement).
+2. **Stream SSE agent — survie à la déconnexion** (`agent/chat/route.ts`, `agent/runner.ts`) : `send()` idempotent (drapeau `ferme` + `cancel()`), le statut `ECHEC` est persisté AVANT `onEvent` — plus de tâche zombie `EN_COURS` quand l'onglet se ferme en pleine mission.
+3. **Crédits — verrou consultatif par organisation** (`quota.ts`) : `pg_advisory_xact_lock(hashtext(orgId))` pris dans la transaction ; la séquence agréger-puis-insérer devient atomique, le solde ne peut plus partir au négatif. `reportUnbilled` journalise tout écart usage/registre (`CREDIT_NON_DEDUIT`) au lieu de diverger en silence.
+4. **Cycle d'essai — claims conditionnels idempotents** (`trial-lifecycle.ts`) : rappels J7/J3/J1 et expiration ne passent qu'une fois même avec trois sources de tick concurrentes (scheduler in-process, cron Vercel, n8n). `orgFeaturesSuspended` appliqué réellement : l'agent est refusé à la porte pour ESSAI_EXPIRE/SUSPENDU/RESILIE/PURGE (l'archivage continue, CDC §9.5).
+5. **Automatisations — trois défauts de fond** (`scheduler.ts`) : (a) n'exécutent plus pour des organisations expirées/résiliées ; (b) rattrapage du dernier créneau manqué (24 h) — une règle « 0 9 * * 1 » ne dépend plus d'un serveur chaud à 09:00 pile ; (c) dimanche cron « 0 » normalisé (Vixie) : « 0 9 * * 0 » ne matchait jamais. Validation STRUCTURELLE `validateCron` (bornes par champ) : « 99 9 * * 1 » et les crons mensuels silencieusement réécrits ne passent plus.
+6. **Finances — deux corrections comptables** (`extract.ts`, `agent/tools.ts`) : l'unité est déduite de la CLÉ remplie (`amountCents` = centimes, `montant` = toujours unités principales ×100) — « montant: 500 » n'est plus lu « 5,00 € » (erreur ×100 silencieuse) ; les agrégats présentés au modèle sont en euros, plus en centimes bruts.
+7. **Polar — paiements et crédits réels** (`webhook/polar/route.ts`, `connectors/polar.ts`) : facture PAYEE émise sur `order.created` (paiement effectif) et non sur `subscription.cycled` (avant l'ordre, succès ou échec) ; crédits d'activation octroyés dès `subscription.resumed` (sinon premier mois sans allocation).
+8. **WhatsApp médias — extension cohérente avec le MIME réel** (`connectors/whatsapp.ts`) : un GIF/WebP/voix non-Ogg n'échoue plus artificiellement `mimeMatchesExtension` (perte silencieuse de document).
+9. **Liens signés — `LINK_SECRET` environnement** (`signed-links.ts`) : multi-instance Vercel (FS lecture seule) — 64 hex accepté tel quel, chaîne arbitraire dérivée sha256 ; sans configuration en production : erreur explicite, jamais de secret éphémère inter-instances.
+10. **Déclenchement manuel — rate limit + `maxDuration`** (`automations/[id]/run/route.ts`) : 10/5 min persistés comme les autres points payants ; timeout plateforme ne laisse plus de run `EN_COURS` éternel. Plafond d'offre vérifié AUSSI à la réactivation d'une règle en pause.
+11. **Agent — hash d'approbation inclut le nom de l'outil** (`agent/runner.ts`) : deux outils MOYEN différents avec paramètres identiques ne se suppriment plus mutuellement à tort.
+12. **Suspension plateforme** (`platform/geste/route.ts`) : SUSPENDRE efface `purgeScheduledAt` — une suspension n'est pas une résiliation, les registres ne sont plus purgés par un reliquat d'échéance.
+
+### 21.1 Vérifications exécutées
+
+`tsc --noEmit` : 0 erreur · ESLint : 0/0 · Vitest 44/44 · Playwright **17/17** contre le build de production.
+
+## §22 — Directive production FOUNDRY (D37, 2026-12-11)
+
+Directive commanditaire : **« en production le module utilisé est FOUNDRY et non Z.AI »** — appliquée structurellement (`ai/provider.ts`, contrat unique) :
+
+- **Chat IA** : Azure AI Foundry si configuré ; sur Vercel (`VERCEL=1`) sans configuration → erreur franche `azure_foundry_non_configure_production`. **Aucun repli Z.AI/GLM en production — jamais.**
+- **Transcription audio (ASR)** : même règle — déploiement Whisper Azure dédié (`AZURE_AI_FOUNDRY_ASR_DEPLOYMENT`, multipart `/openai/deployments/{asr}/audio/transcriptions`) ; sur Vercel sans déploiement ASR → `asr_azure_non_configure_production`. Le MIME réel est transmis par tous les appelants (route vocale, webhook WhatsApp, pipeline) — Whisper déduit le format du nom de fichier.
+- **Sandbox uniquement** : le repli GLM/Z.AI reste disponible hors production (développement, E2E — journalisé « repli explicite », jamais présenté comme Azure). `parse.ts` n'importe plus le SDK statiquement : l'import est dynamique et strictement hors production.
+- **`.env.example`** : section Azure AI Foundry documente la règle et la nouvelle variable ASR optionnelle.
+- **Le discriminant de production est `VERCEL`** (pas NODE_ENV seul) : le harnais E2E exécute lui-même un build de production avec repli sandbox explicite — il ne doit jamais être bloqué, la production réelle ne doit jamais se rabattre.
+
+### 22.1 Vérifications exécutées à la livraison
+
+`tsc --noEmit` : 0 erreur · ESLint : 0/0 · Vitest **44/44** · Playwright **17/17** contre le build de production standalone (repli sandbox journalisé explicite dans les traces). Build de production : OK.

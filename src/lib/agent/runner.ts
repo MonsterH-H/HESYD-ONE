@@ -1,8 +1,9 @@
 import { createHash } from "crypto";
 import { db } from "@/lib/db";
 import { getTool, toolsCataloguePrompt, TOOLS, type ToolContext, type ToolResult } from "@/lib/agent/tools";
-import { consumeCredits, creditsAvailable, CREDIT_COST, meterUsage } from "@/lib/quota";
+import { consumeCredits, creditsAvailable, CREDIT_COST, meterUsage, reportUnbilled } from "@/lib/quota";
 import { chatComplete } from "@/lib/ai/provider";
+import { orgFeaturesSuspended } from "@/lib/trial-lifecycle";
 
 /**
  * Boucle d'agent RÉELLE — modèle via le fournisseur configuré (Azure AI Foundry
@@ -72,6 +73,22 @@ export async function runAgentTask(params: RunAgentParams): Promise<void> {
       type: "erreur",
       message:
         "Crédits de traitement insuffisants : l'agent est en attente. Les documents restent accessibles et l'archivage continue. Options : attendre le renouvellement, acheter des crédits ou passer à l'offre supérieure.",
+    });
+    return;
+  }
+
+  // D36 (audit §21) — statut d'organisation appliqué pour de vrai : essai
+  // expiré, suspendu, résilié ou purgé → l'agent est refusé à la porte (la
+  // notification « l'agent et les livrables sont en attente » devient
+  // effective). L'archivage continue, lui, hors de cette boucle (CDC §9.5).
+  const orgStatus = (await db.organization.findUnique({ where: { id: params.organizationId }, select: { status: true } }))?.status ?? "ACTIF";
+  if (orgFeaturesSuspended(orgStatus)) {
+    await params.onEvent({
+      type: "erreur",
+      message:
+        "Espace suspendu : l'agent est en attente (statut de l'organisation : " +
+        `${orgStatus}). Les documents restent accessibles et l'archivage continue. ` +
+        "Réactivez l'abonnement ou choisissez une offre pour rouvrir l'agent et les livrables.",
     });
     return;
   }
@@ -214,7 +231,12 @@ export async function runAgentTask(params: RunAgentParams): Promise<void> {
             continue;
           }
           if (ctx.autonomyLevel === "A0" || ctx.autonomyLevel === "A1") {
-            const paramsHash = createHash("sha256").update(JSON.stringify(toolParams)).digest("hex");
+            // D36 (audit §21) — le hash porte le NOM DE L'OUTIL en plus des
+            // paramètres : avant, deux outils MOYEN différents avec des
+            // paramètres JSON identiques se supprimaient mutuellement à tort
+            // (« une demande identique est déjà en attente » alors que ce
+            // n'était PAS le même outil).
+            const paramsHash = createHash("sha256").update(JSON.stringify({ tool: tool.name, params: toolParams })).digest("hex");
             const explication =
               ctx.autonomyLevel === "A0"
                 ? "Niveau d'autonomie A0 : toute action d'écriture est proposée et attend une approbation humaine avant exécution."
@@ -372,13 +394,31 @@ export async function runAgentTask(params: RunAgentParams): Promise<void> {
     // requise), AUCUNE consommation : les crédits de l'organisation restent intacts.
     if (status === "REUSSIE" || status === "PARTIELLEMENT_REUSSIE") {
       await meterUsage({ organizationId: params.organizationId, userId: params.userId, nature: "QUESTION_AGENT" });
-      await consumeCredits(params.organizationId, CREDIT_COST.QUESTION_AGENT, "CONSO_AGENT", params.objective.slice(0, 80));
+      // D36 (audit §21) : le booleen de consumeCredits n'est plus ignoré — si
+      // le solde est passé sous le coût entre la porte d'entrée et la fin de
+      // mission, l'écart usage/registre est JOURNALISÉ (CREDIT_NON_DEDUIT)
+      // au lieu de diverger en silence.
+      const deduit = await consumeCredits(params.organizationId, CREDIT_COST.QUESTION_AGENT, "CONSO_AGENT", params.objective.slice(0, 80));
+      if (!deduit) {
+        await reportUnbilled(params.organizationId, "CONSO_AGENT", params.objective.slice(0, 80));
+      }
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : "erreur inconnue";
-    await params.onEvent({ type: "erreur", message: `Échec de la mission : ${msg}. Les étapes déjà confirmées sont conservées ; vous pouvez reformuler la demande.` });
+    // D36 (audit §21) — ordre inversé : le statut ECHEC est PERSISTÉ AVANT
+    // tout appel à onEvent. Avant, un stream SSE fermé (onglet fermé en pleine
+    // mission) faisaitThrow onEvent → l'update ne s'exécutait jamais → tâche
+    // zombie EN_COURS pour toujours (aucun balayeur n'existe).
+    await db.agentTask
+      .update({ where: { id: task.id }, data: { status: "ECHEC", finishedAt: new Date(), toolCallsJson: JSON.stringify(toolCalls), sourcesJson: JSON.stringify(sources), tokensIn, tokensOut, modelVersion } })
+      .catch(() => undefined);
+    try {
+      await params.onEvent({ type: "erreur", message: `Échec de la mission : ${msg}. Les étapes déjà confirmées sont conservées ; vous pouvez reformuler la demande.` });
+    } catch {
+      // client déconnecté : l'événement n'est plus délivrable, le statut ECHEC
+      // est déjà persisté ci-dessus — c'est précisément le cas corrigé.
+    }
     // Échec : aucune facturation — les crédits restent intacts (règle ci-dessus).
-    await db.agentTask.update({ where: { id: task.id }, data: { status: "ECHEC", finishedAt: new Date(), toolCallsJson: JSON.stringify(toolCalls), sourcesJson: JSON.stringify(sources), tokensIn, tokensOut, modelVersion } });
   }
 }
 

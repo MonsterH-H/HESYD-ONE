@@ -1,10 +1,10 @@
 import { db } from "@/lib/db";
 import { notify } from "@/lib/audit";
-import { creditsAvailable, CREDIT_COST, consumeCredits } from "@/lib/quota";
+import { creditsAvailable, CREDIT_COST, consumeCredits, reportUnbilled } from "@/lib/quota";
 import { createDeliverable } from "@/lib/deliverables/generate";
 import { chatComplete } from "@/lib/ai/provider";
 import { safeJsonParse } from "@/lib/helpers";
-import { runTrialLifecycle } from "@/lib/trial-lifecycle";
+import { runTrialLifecycle, ORG_STATUTS_AUTOMATISABLES } from "@/lib/trial-lifecycle";
 import { retryReception, logStep } from "@/lib/pipeline/ingest";
 import { randomUUID } from "crypto";
 
@@ -47,13 +47,57 @@ export async function tick(): Promise<{ triggered: number; skipped: number; life
     console.error("[scheduler] reprise des jobs échec:", e instanceof Error ? e.message : e);
   }
 
-  const automations = await db.automation.findMany({ where: { status: "ACTIVE" } });
+  // D36 (audit §21) — les automatisations ne s'exécutent que pour des
+  // organisations AUTORISÉES (TRIAL/ACTIF/GRACE) : une org expirée/résiliée
+  // ne brûle plus de crédits en arrière-plan jusqu'à sa purge. (Le modèle
+  // Automation ne porte que organizationId — sans relation Prisma — la
+  // sélection se fait donc par la liste réelle des organisations autorisées.)
+  const orgsAutorisees = await db.organization.findMany({
+    where: { status: { in: [...ORG_STATUTS_AUTOMATISABLES] } },
+    select: { id: true },
+  });
+  const automations = await db.automation.findMany({
+    where: { status: "ACTIVE", organizationId: { in: orgsAutorisees.map((o) => o.id) } },
+  });
   let triggered = 0;
   let skipped = 0;
   const now = new Date();
   for (const automation of automations) {
     if (!cronDue(automation.cronExpr, now)) {
-      skipped++;
+      // D36 — rattrapage : le cron Vercel (quotidien 03:00 UTC) et l'instance
+      // in-process (60 s) ne garantissent PAS d'être éveillés à la minute
+      // exacte du créneau. Sans rattrapage, une règle « 0 9 * * 1 » ne
+      // s'exécutait QUE si un serveur était chaud à 09:00 pile — sinon
+      // silence : « exécutée » jamais, « échouée » jamais, indétectable.
+      // Le rattrapage recherche le dernier créneau manqué (24 h) et l'exécute
+      // sous SON slotKey (idempotence par unicité — rejouer ne double pas).
+      const missed = lastMissedSlot(automation.cronExpr, now);
+      if (missed) {
+        const slotKey = `${automation.id}@${slotOf(missed)}`;
+        try {
+          const run = await db.automationRun.create({
+            data: { organizationId: automation.organizationId, automationId: automation.id, slotKey, status: "EN_COURS", report: "Traitement en cours (créneau rattrapé)…", startedAt: missed },
+          });
+          triggered++;
+          executeAutomation(automation, run.id)
+            .catch(async (e) => {
+              await db.automationRun.update({
+                where: { id: run.id },
+                data: {
+                  status: "ECHEC",
+                  report: `Échec : ${e instanceof Error ? e.message : "erreur inconnue"}. Aucune action partiellement exécutée n'est considérée réussie.`,
+                  finishedAt: new Date(),
+                },
+              }).catch(() => undefined);
+              await registerAutomationFailure(automation);
+            });
+        } catch {
+          // slotKey déjà pris : le créneau « manqué » a déjà été rattrapé
+          skipped++;
+        }
+      } else {
+        skipped++;
+      }
       continue;
     }
     const slotKey = `${automation.id}@${slotOf(now)}`;
@@ -224,6 +268,27 @@ function slotOf(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/**
+ * Dernier créneau DÛ mais non encore exécuté dans les 24 dernières heures
+ * (D36, audit §21). Parcourt les minutes vers le passé en sautant la minute
+ * courante (déjà traitée par le chemin cronDue ci-dessus) : le premier créneau
+ * dû rencontré est TOUJOURS le plus récent manqué — un seul rattrapage par
+ * tick et par règle (pas de rafale de comptes rendus pour un serveur éteint
+ * depuis une semaine). Retourne null si aucun créneau dû dans la fenêtre.
+ * Ne regarde PAS l'existence du run en base : l'unicité slotKey fait foi au
+ * moment de la création (rejeu idempotent).
+ */
+const RATTRAPAGE_HORIZON_MIN = 24 * 60;
+export function lastMissedSlot(cronExpr: string, now: Date = new Date()): Date | null {
+  const first = new Date(now.getTime() - 60_000); // minute précédente : la courante est déjà couverte
+  first.setSeconds(0, 0);
+  for (let i = 0; i < RATTRAPAGE_HORIZON_MIN; i++) {
+    if (cronDue(cronExpr, first)) return first;
+    first.setTime(first.getTime() - 60_000);
+  }
+  return null;
+}
+
 /** Exécution manuelle réelle — même contrat, mêmes preuves qu'un créneau planifié. */
 export async function runAutomationNow(automationId: string, organizationId: string) {
   const automation = await db.automation.findFirst({ where: { id: automationId, organizationId } });
@@ -251,7 +316,11 @@ export function cronDue(expr: string, d: Date = new Date()): boolean {
     [1, 7],
   ];
   for (let i = 0; i < 5; i++) {
-    if (!fieldMatches(fields[i], values[i], ranges[i])) return false;
+    // D36 — dimanche : le champ « 0 » est l'écriture cron standard du
+    // dimanche (Vixie cron) ; l'évaluateur mappe dimanche→7 — sans cette
+    // normalisation, « 0 9 * * 0 » ne matchait JAMAIS (règle muette à vie).
+    const field = i === 4 ? fields[i].replace(/(^|,)0(?=,|$)/g, "$17") : fields[i];
+    if (!fieldMatches(field, values[i], ranges[i])) return false;
   }
   return true;
 }
@@ -272,6 +341,50 @@ function fieldMatches(field: string, value: number, [min, max]: [number, number]
     if (Number(part) === value) return true;
   }
   return false;
+}
+
+/**
+ * Validation STRUCTURELLE d'une expression cron à 5 champs (D36, audit §21) —
+ * valeurs HORS bornes refusées : « 99 9 * * 1 » passait l'ancien test regex
+ * puis ne matchait jamais aucune minute (automatisation muette à vie,
+ * indétectable par l'utilisateur). Bornes : minute 0-59, heure 0-23,
+ * jourDuMois 1-31, mois 1-12, jourDeSemaine 0-7 (0≡7=dimanche).
+ */
+export function validateCron(expr: string): boolean {
+  const fields = expr.trim().split(/\s+/);
+  if (fields.length !== 5) return false;
+  const borne: [number, number][] = [
+    [0, 59],
+    [0, 23],
+    [1, 31],
+    [1, 12],
+    [0, 7],
+  ];
+  const champValide = (part: string, [lo, hi]: [number, number]): boolean => {
+    if (part === "*") return true;
+    if (part.startsWith("*/")) {
+      const step = Number(part.slice(2));
+      return Number.isInteger(step) && step > 0;
+    }
+    for (const token of part.split(",")) {
+      if (!token) return false;
+      if (token.includes("-")) {
+        const [a, b] = token.split("-").map(Number);
+        if (!Number.isInteger(a) || !Number.isInteger(b) || a < lo || b > hi || a > b) return false;
+        continue;
+      }
+      if (token.includes("/")) {
+        // « 5/15 » : base/pas — base dans les bornes, pas entier > 0
+        const [base, step] = token.split("/").map(Number);
+        if (!Number.isInteger(base) || !Number.isInteger(step) || step <= 0 || base < lo || base > hi) return false;
+        continue;
+      }
+      const v = Number(token);
+      if (!Number.isInteger(v) || v < lo || v > hi) return false;
+    }
+    return true;
+  };
+  return fields.every((f, i) => champValide(f, borne[i]));
 }
 
 // ————— Exécuteurs réels —————
@@ -367,7 +480,12 @@ async function executeAutomation(automation: { id: string; organizationId: strin
           ],
         },
       });
-      await consumeCredits(automation.organizationId, CREDIT_COST.QUESTION_AGENT, "CONSO_AUTOMATISATION", automation.name);
+      // D36 (audit §21) : booleen de consommation honoré — écart éventuel
+      // usage/registre journalisé (CREDIT_NON_DEDUIT) au lieu de diverger.
+      const deduit = await consumeCredits(automation.organizationId, CREDIT_COST.QUESTION_AGENT, "CONSO_AUTOMATISATION", automation.name);
+      if (!deduit) {
+        await reportUnbilled(automation.organizationId, "CONSO_AUTOMATISATION", automation.name);
+      }
       await notify({
         organizationId: automation.organizationId,
         userId: automation.createdById,

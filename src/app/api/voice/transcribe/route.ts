@@ -38,7 +38,9 @@ export async function POST(req: Request) {
     const mime = (audio.type || "").split(";")[0].trim();
     if (mime && !AUDIO_MIME_OK.has(mime) && !AUDIO_MIME_OK.has(audio.type)) throw new Error(`mime_audio_refuse:${audio.type}`);
     const buffer = Buffer.from(await audio.arrayBuffer());
-    const text = await transcribeAudioBuffer(buffer);
+    // MIME réel transmis au contrat fournisseur IA (Azure Whisper en production
+    // déduit le format du nom — directive FOUNDRY, aucun repli Z.AI en prod).
+    const text = await transcribeAudioBuffer(buffer, audio.type || "audio/ogg");
     if (!text) throw new Error("transcription_vide");
     await meterUsage({ organizationId: auth.organization.id, userId: auth.user.id, nature: "TRANSCRIPTION" });
     await consumeCredits(auth.organization.id, CREDIT_COST.TRANSCRIPTION, "CONSO_TRANSCRIPTION");

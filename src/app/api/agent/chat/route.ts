@@ -68,8 +68,19 @@ export async function POST(req: Request) {
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
+        // D36 (audit §21) — send() survit à la déconnexion du client : un
+        // onglet fermé en pleine mission faisait throw enqueue() DANS le
+        // runner (statut zombie) ET dans le catch/finally ci-dessous. Le
+        // drapeau `ferme` couvre à la fois la coupure explicite (cancel())
+        // et l'écriture sur un contrôleur déjà fermé.
+        let ferme = false;
         const send = (event: AgentEvent) => {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          if (ferme) return;
+          try {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          } catch {
+            ferme = true; // stream annulé/fermé par le client : arrêt silencieux propre
+          }
         };
         try {
           send({ type: "etape", no: 0, label: "Mission démarrée", statut: "EN_COURS" });
@@ -87,9 +98,22 @@ export async function POST(req: Request) {
         } catch (e) {
           send({ type: "erreur", message: e instanceof Error ? e.message : "erreur inconnue" });
         } finally {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "fin", conversationId: conversationIdResolved })}\n\n`));
-          controller.close();
+          try {
+            if (!ferme) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "fin", conversationId: conversationIdResolved })}\n\n`));
+          } catch {
+            // déjà fermé : rien à finaliser
+          }
+          try {
+            controller.close();
+          } catch {
+            // déjà fermé : fermeture idempotente
+          }
         }
+      },
+      cancel() {
+        // appelé par l'exécutable HTTP quand le client part : les sends
+        // ultérieurs deviennent des non-op silencieuses, le runner persiste
+        // son état final en base (corrigé côté runner).
       },
     });
 
