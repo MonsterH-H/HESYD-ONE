@@ -11,7 +11,7 @@ import { creerOrganisation, ouvrirApplication } from "../helpers";
 
 test.describe.configure({ mode: "serial" });
 
-test("15 · intégrations : états réels NON_CONFIGURE, aucun succès simulé", async ({ page }) => {
+test("16 · intégrations : états réels NON_CONFIGURE, aucun succès simulé", async ({ page }) => {
   await creerOrganisation(page.context(), "integrations");
 
   // Contrat API réel : connecteurs par organisation + états d'environnement

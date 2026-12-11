@@ -9,7 +9,7 @@ import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
  * anti-abus persistées (le harnais teste le comportement, pas la limite).
  */
 
-export type E2ERuntime = { baseURL: string; controlUrl: string; cronSecret: string };
+export type E2ERuntime = { baseURL: string; controlUrl: string; cronSecret: string; resendStubUrl: string };
 
 let cachedRuntime: E2ERuntime | null = null;
 
@@ -36,10 +36,34 @@ export type CompteTest = {
 let compteur = 0;
 
 /**
- * Organisation d'essai RÉELLE créée via l'API publique d'inscription
- * (mêmes garanties que le parcours UI : 14 jours, 500 crédits, client
- * « Général », dépôt direct). La session est établie dans le contexte
- * navigateur fourni.
+ * E-mails transactionnels réellement émis par le serveur de production vers
+ * le récepteur local (global-setup) — objet { to, subject, html, at }.
+ */
+type EmailEmis = { to: string; subject: string; html: string; at: string };
+
+export function emailsEmis(): EmailEmis[] {
+  return JSON.parse(readFileSync(".e2e/emails.json", "utf8")) as EmailEmis[];
+}
+
+/** Jeton de vérification extrait du DERNIER e-mail réellement envoyé à l'adresse. */
+export function jetonVerification(email: string): string {
+  const pour = emailsEmis().filter((e) => e.to === email);
+  const dernier = pour[pour.length - 1];
+  if (!dernier) throw new Error(`email_non_recu:${email}`);
+  const m = dernier.html.match(/\/verification-email\?token=([0-9a-f]{64})/);
+  if (!m) throw new Error(`jeton_absent:${email}`);
+  return m[1];
+}
+
+/**
+ * Organisation d'essai RÉELLE créée via l'API publique d'inscription, puis
+ * parcours de vérification COMPLET tel que l'exige la politique d'accès
+ * (mission auth 2026-12) : l'inscription ne pose aucune session ; le lien
+ * à usage unique est extrait de l'e-mail réellement émis vers le récepteur
+ * local ; la vérification est consommée par l'API publique ; la session
+ * n'est établie qu'après une connexion légitime sur le compte vérifié.
+ * (Mêmes garanties que le parcours UI : 14 jours, 500 crédits, client
+ * « Général », dépôt direct.)
  */
 export async function creerOrganisation(
   ctx: BrowserContext,
@@ -63,6 +87,24 @@ export async function creerOrganisation(
   });
   if (res.status() !== 200) {
     throw new Error(`inscription_echouee:${res.status()}:${await res.text()}`);
+  }
+  const corps = (await res.json()) as { emailVerification?: { required?: boolean } };
+  if (corps.emailVerification?.required) {
+    // Aucune session à ce stade (assertion de la politique d'accès) :
+    // constatons-le honnêtement avant de compléter le parcours réel.
+    const avant = await ctx.request.get("/api/auth/session");
+    const etatAvant = (await avant.json()) as { authenticated?: boolean };
+    if (etatAvant.authenticated === true) throw new Error("session_prematuree_apres_inscription");
+
+    const token = jetonVerification(compte.email);
+    const verif = await ctx.request.post("/api/auth/verify-email", { data: { token } });
+    if (verif.status() !== 200) throw new Error(`verification_echouee:${verif.status()}:${await verif.text()}`);
+  }
+  const connexion = await ctx.request.post("/api/auth/login", {
+    data: { email: compte.email, password: compte.motDePasse },
+  });
+  if (connexion.status() !== 200) {
+    throw new Error(`connexion_echouee:${connexion.status()}:${await connexion.text()}`);
   }
   return compte;
 }

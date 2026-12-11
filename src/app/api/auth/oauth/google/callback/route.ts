@@ -77,6 +77,9 @@ export async function GET(req: Request) {
             oauthSubject: info.sub,
             avatarUrl: info.picture ?? byEmail.avatarUrl,
             lastLoginAt: new Date(),
+            // L'adresse est vérifiée par Google (info.email_verified contrôlé
+            // en entrée) : le compte local hérite de la vérification.
+            emailVerifiedAt: byEmail.emailVerifiedAt ?? new Date(),
           },
         });
         await logAudit({
@@ -101,6 +104,9 @@ export async function GET(req: Request) {
           avatarUrl: info.picture ?? undefined,
           locale: info.locale?.startsWith("en") ? "en" : "fr",
           lastLoginAt: new Date(),
+          // Mission auth (2026-12) : e-mail vérifié par Google (OIDC
+          // email_verified) — jamais de compte OAuth marqué non vérifié.
+          emailVerifiedAt: new Date(),
         },
       });
       await createTrialOrganization(user.id, `Espace ${name}`);

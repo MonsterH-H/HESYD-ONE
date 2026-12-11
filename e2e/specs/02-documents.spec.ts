@@ -19,7 +19,7 @@ import {
 test.describe.configure({ mode: "serial" });
 
 // 07 — Référentiel clients : création réelle par l'interface.
-test("07 · création d'un client réel depuis l'interface", async ({ page }) => {
+test("08 · création d'un client réel depuis l'interface", async ({ page }) => {
   await creerOrganisation(page.context(), "clients");
   await ouvrirApplication(page);
   await page.getByRole("button", { name: "Clients" }).click();
@@ -38,7 +38,7 @@ test("07 · création d'un client réel depuis l'interface", async ({ page }) =>
 });
 
 // 08 — Dépôt web réel → pipeline asynchrone complet jusqu'à ARCHIVE.
-test("08 · dépôt web : PDF réel archivé avec preuve (after asynchrone)", async ({ page }) => {
+test("09 · dépôt web : PDF réel archivé avec preuve (after asynchrone)", async ({ page }) => {
   test.setTimeout(240_000); // classification IA réelle — latence variable
   const compte = await creerOrganisation(page.context(), "depot");
   const nomPdf = `facture-e2e-${Date.now().toString(36)}.pdf`;
@@ -87,7 +87,7 @@ test("08 · dépôt web : PDF réel archivé avec preuve (after asynchrone)", as
 });
 
 // 09 — Anti-déguisement : un PDF de façade (octets PNG) est refusé honnêtement.
-test("09 · fichier déguisé refusé honnêtement (réception en erreur, jamais archivé)", async ({ page }) => {
+test("10 · fichier déguisé refusé honnêtement (réception en erreur, jamais archivé)", async ({ page }) => {
   await creerOrganisation(page.context(), "sniff");
   const nomFaux = `faux-pdf-${Date.now().toString(36)}.pdf`;
   const octetsPng = Buffer.concat([
@@ -119,7 +119,7 @@ test("09 · fichier déguisé refusé honnêtement (réception en erreur, jamais
 });
 
 // 10 — Registre : recherche réelle, filtres fermés (statut invalide → 400).
-test("10 · registre : recherche, filtre valide, statut inconnu refusé", async ({ page }) => {
+test("11 · registre : recherche, filtre valide, statut inconnu refusé", async ({ page }) => {
   test.setTimeout(240_000); // classification IA réelle — latence variable
   const nomPdf = `recherche-e2e-${Date.now().toString(36)}.pdf`;
   const pdf = construirePdf("Rapport mensuel de gestion\nSociete : Recherchable SARL");
@@ -144,7 +144,7 @@ test("10 · registre : recherche, filtre valide, statut inconnu refusé", async 
 });
 
 // 11 — Téléchargement : permissions serveur vérifiées avant toute remise.
-test("11 · téléchargement : 401 sans session, octets réels avec session", async ({ page, browser }) => {
+test("12 · téléchargement : 401 sans session, octets réels avec session", async ({ page, browser }) => {
   test.setTimeout(240_000); // classification IA réelle — latence variable
   const nomPdf = `dl-e2e-${Date.now().toString(36)}.pdf`;
   const pdf = construirePdf("Document telechargeable E2E");

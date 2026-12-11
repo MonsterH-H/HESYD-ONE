@@ -9,7 +9,7 @@ import { construirePdf, creerOrganisation, deposerDocument, attendreTerminal, ru
 test.describe.configure({ mode: "serial" });
 
 // 12 — Isolation inter-organisations : le registre de A est invisible pour B.
-test("12 · isolation inter-organisations (registre, fiche, téléchargement)", async ({ page, browser }) => {
+test("13 · isolation inter-organisations (registre, fiche, téléchargement)", async ({ page, browser }) => {
   const nomPdf = `iso-e2e-${Date.now().toString(36)}.pdf`;
   const pdf = construirePdf("Document confidentiel de l'organisation A");
 
@@ -44,7 +44,7 @@ test("12 · isolation inter-organisations (registre, fiche, téléchargement)", 
 });
 
 // 13 — Protection uniforme : toutes les routes sensibles exigent la session.
-test("13 · routes protégées : 401 auth_required sans session", async ({ browser }) => {
+test("14 · routes protégées : 401 auth_required sans session", async ({ browser }) => {
   const anon = await browser.newContext({ baseURL: runtime().baseURL });
   const api = anon.request;
   const routes: [string, string][] = [
@@ -71,7 +71,7 @@ test("13 · routes protégées : 401 auth_required sans session", async ({ brows
 });
 
 // 14 — Déclencheur Cron signé : refus sans secret, exécution avec secret.
-test("14 · cron signé : 403 sans Bearer, 200 avec secret temps constant", async ({ request }) => {
+test("15 · cron signé : 403 sans Bearer, 200 avec secret temps constant", async ({ request }) => {
   const base = runtime().baseURL;
 
   // Sans autorisation

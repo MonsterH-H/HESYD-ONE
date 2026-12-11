@@ -72,6 +72,10 @@ export async function getAuth(): Promise<AuthContext | null> {
     include: { user: true },
   });
   if (!session || session.expiresAt < new Date() || session.user.status !== "ACTIF") return null;
+  // Mission auth (2026-12) : un compte non vérifié ne contourne jamais la
+  // vérification via une session déjà créée — l'accès est refusé à la source
+  // (inscription sans session, connexion verrouillée, getAuth invalide).
+  if (!session.user.emailVerifiedAt) return null;
   const membership = await db.membership.findFirst({
     where: { userId: session.user.id },
     include: { organization: true },

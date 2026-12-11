@@ -63,6 +63,9 @@ type AppState = {
   paletteOpen: boolean;
   profileOpen: boolean;
   authFlow: AuthFlow;
+  /** E-mail à pré-remplir au prochain montage de l'écran de connexion
+   *  (fin du flux de vérification : l'utilisateur vient de prouver la boîte). */
+  loginPrefill: string | null;
   detailFileId: string | null;
   /** Ouvre le panneau de dépôt de la vue Fichiers au montage (CTA « Déposer »
    *  depuis l'aperçu/commande) — cohérence label ↔ action réelle. */
@@ -77,6 +80,7 @@ type AppState = {
   setPaletteOpen: (v: boolean) => void;
   setProfileOpen: (v: boolean) => void;
   setAuthFlow: (f: AuthFlow) => void;
+  setLoginPrefill: (email: string | null) => void;
   setDetailFileId: (id: string | null) => void;
   setFilesDepositOpen: (v: boolean) => void;
   setOnboardingOpen: (v: boolean) => void;
@@ -101,6 +105,7 @@ export const useAppStore = create<AppState>((set) => ({
   paletteOpen: false,
   profileOpen: false,
   authFlow: null,
+  loginPrefill: null,
   detailFileId: null,
   filesDepositOpen: false,
   onboardingOpen: false,
@@ -127,6 +132,7 @@ export const useAppStore = create<AppState>((set) => ({
   setPaletteOpen: (v) => set({ paletteOpen: v }),
   setProfileOpen: (v) => set({ profileOpen: v }),
   setAuthFlow: (f) => set({ authFlow: f }),
+  setLoginPrefill: (email) => set({ loginPrefill: email }),
   setDetailFileId: (id) => set({ detailFileId: id }),
   setFilesDepositOpen: (v) => set({ filesDepositOpen: v }),
   setOnboardingOpen: (v) => set({ onboardingOpen: v }),

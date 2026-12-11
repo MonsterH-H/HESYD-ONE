@@ -7,6 +7,12 @@ export const fr: Record<string, string> = {
   // Navigation
   "nav.overview": "Vue d'ensemble",
   "nav.mainNav": "Navigation principale",
+  "nav.menu": "Menu",
+  "nav.bar.overview": "Aperçu",
+  "nav.bar.files": "Fichiers",
+  "nav.bar.inbox": "Boîte",
+  "nav.bar.assistant": "Agent",
+  "nav.more": "Plus",
   "nav.sections": "Sections",
   "nav.clients": "Clients",
   "nav.groups": "Groupes WhatsApp",
@@ -565,6 +571,19 @@ export const fr: Record<string, string> = {
   "auth.login.googleOnly": "Ce compte utilise Google. Connectez-vous avec le bouton Google ci-dessous.",
   "auth.or": "ou",
 
+  // ——— Vérification e-mail : inscription confirmée & connexion verrouillée (mission auth 2026-12) ———
+  "auth.verification.title": "Vérifiez votre adresse e-mail",
+  "auth.verification.subtitle": "Votre organisation est prête. Pour ouvrir votre espace, confirmez l'adresse {email} : un lien à usage unique, valable 24 heures, vient d'être envoyé. Aucun accès n'est possible avant confirmation.",
+  "auth.verification.sentBox": "Un e-mail de vérification a été envoyé à votre adresse.",
+  "auth.verification.notSent": "L'e-mail de vérification n'a pas pu être envoyé pour le moment. Réessayez ci-dessous ou contactez l'exploitant si le problème persiste.",
+  "auth.verification.resend": "Renvoyer le lien",
+  "auth.verification.resentIn": "Renvoi possible dans {secondes} s",
+  "auth.verification.resent": "Un nouveau lien a été envoyé à votre adresse. Il expire dans 24 heures.",
+  "auth.verification.backLogin": "Retour à la connexion",
+  "auth.verification.help": "Après avoir ouvert le lien, connectez-vous avec votre e-mail et votre mot de passe.",
+  "auth.verification.blockedTitle": "Adresse e-mail non vérifiée",
+  "auth.verification.blockedSubtitle": "Votre mot de passe est correct, mais l'adresse {email} n'a pas encore été vérifiée : l'accès à l'espace reste fermé. Ouvrez le lien envoyé à cette adresse, ou demandez-en un nouveau ci-dessous.",
+
   // ————— Les deux espaces —————
   "space.switcher": "Choisir l'espace",
   "space.documents": "Documents",
@@ -816,18 +835,11 @@ export const fr: Record<string, string> = {
   "auth.verify.title": "Vérification de l'adresse e-mail",
   "auth.verify.pending": "Vérification du lien en cours…",
   "auth.verify.success": "Adresse e-mail vérifiée",
-  "auth.verify.successDetail": "Votre adresse est confirmée. Vous pouvez retourner à l'application.",
-  "auth.verify.error": "Ce lien est invalide ou expiré. Demandez-en un nouveau depuis la bannière de votre espace.",
-  "auth.verify.continue": "Retour à l'application",
+  "auth.verify.successDetail": "Votre adresse est confirmée. Connectez-vous pour accéder à votre espace.",
+  "auth.verify.error": "Ce lien est invalide, expiré ou déjà utilisé. Demandez-en un nouveau depuis l'écran de connexion.",
+  "auth.verify.continue": "Aller à la connexion",
 
   // ————— Bannière e-mail non vérifié (espace connecté) —————
-  "banner.emailUnverified": "Adresse e-mail non vérifiée",
-  "banner.emailVerifyNow": "Vérifier maintenant",
-  "banner.verify.title": "Vérifier votre adresse e-mail",
-  "banner.verify.description": "Un lien de vérification à usage unique (24 heures) sera généré pour {email}. Tant que le service e-mail n'est pas configuré, le lien vous est remis directement ici.",
-  "banner.verify.resend": "Renvoyer le lien",
-  "banner.verify.sent": "Un e-mail de vérification vient d'être envoyé à votre adresse. Il expire dans 24 heures.",
-  "banner.verify.alreadyVerified": "Votre adresse est déjà vérifiée.",
 
   // ————— Double authentification (profil) —————
   "profile.mfa.title": "Double authentification (TOTP)",

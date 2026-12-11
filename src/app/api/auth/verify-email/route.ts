@@ -2,12 +2,19 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireAuth, sha256Hex } from "@/lib/auth";
 import { handle, readJson } from "@/lib/api";
-import { consumeAuthToken, issueAuthToken } from "@/lib/auth-tokens";
+import { consumeAuthToken, issueAuthToken, revokeAuthTokens } from "@/lib/auth-tokens";
 import { consumeRateLimitWindow, clientIp } from "@/lib/rate-limit";
 import { appOriginFromRequest } from "@/lib/oauth-google";
-import { resendConfigured, sendEmail, systemEmailHtml } from "@/lib/connectors/resend";
+import { resendConfigured, sendEmail } from "@/lib/connectors/resend";
+import { verificationApplicable, RENVOI_GENERIQUE } from "@/lib/auth-policy";
+import { emailVerification, type Locale } from "@/lib/emails";
+import { logAudit } from "@/lib/audit";
 
-const schema = z.object({ token: z.string().min(1).optional(), resend: z.boolean().optional() });
+const schema = z.object({
+  token: z.string().min(1).optional(),
+  resend: z.boolean().optional(),
+  email: z.string().email().optional(),
+});
 
 const VERIFY_LIMIT = 10;
 const VERIFY_WINDOW_MS = 60 * 60 * 1000;
@@ -15,66 +22,112 @@ const VERIFY_WINDOW_MS = 60 * 60 * 1000;
 const VERIFY_TOKEN_LIMIT = 10; // consommations de token / fenêtre par IP
 const VERIFY_TOKEN_WINDOW_MS = 15 * 60 * 1000;
 
+const RESEND_IP_LIMIT = 5; // renvois sans session / 15 min par IP (anti-énumération en masse)
+const RESEND_IP_WINDOW_MS = 15 * 60 * 1000;
+
+/** Renvoi réel du lien de vérification pour un utilisateur donné (localisé).
+ *  Un seul lien actif : les jetons précédents non consommés sont révoqués
+ *  AVANT l'émission du jeton frais. */
+async function renvoyerLien(user: { id: string; email: string; locale: string }, req: Request) {
+  const locale: Locale = user.locale === "en" ? "en" : "fr";
+  await revokeAuthTokens(user.id, "VERIFICATION_EMAIL");
+  const token = await issueAuthToken(user.id, "VERIFICATION_EMAIL");
+
+  if (resendConfigured()) {
+    const link = `${appOriginFromRequest(req)}/verification-email?token=${token}`;
+    const contenu = emailVerification(locale, user.email, link);
+    const sent = await sendEmail({ to: user.email, ...contenu });
+    if (sent.sent) return { sent: true as const, token };
+    return { sent: false as const, code: sent.code, token };
+  }
+  return { sent: false as const, code: "email_non_configure", token };
+}
+
 /**
- * Vérification d'adresse e-mail réelle (token usage unique, 24 h).
- * Livraison honnête, jamais simulée (audit P0 — LOCAL_REVEAL en production) :
- * Resend configuré → e-mail réel sans révélation ; production sans Resend →
- * 503 « email_non_configure » ; développement sans Resend → lien révélé.
+ * Vérification d'adresse e-mail réelle (token usage unique, 24 h) et renvoi
+ * du lien. Mission auth (2026-12) :
+ *  - { token }        : consommation + emailVerifiedAt posé ;
+ *  - { resend: true } : avec une session (compte vérifié → alreadyVerified) ;
+ *  - { resend: true, email } : SANS session — voie de reprise depuis l'écran
+ *    de connexion pour un compte non vérifié (réponse générique en
+ *    production : aucune divulgation d'existence de compte).
+ * Développement sans Resend : lien révélé localement (LOCAL_REVEAL).
  */
 export async function POST(req: Request) {
   return handle(async () => {
     const body = schema.safeParse(await readJson<unknown>(req));
     if (!body.success) throw new Error("donnees_incompletes");
 
+    // ——— Renvoi du lien ———
     if (body.data.resend) {
-      const auth = await requireAuth();
-      const user = await db.user.findUnique({ where: { id: auth.user.id } });
-      if (!user) throw new Error("utilisateur_introuvable");
-      if (user.emailVerifiedAt) return { ok: true, alreadyVerified: true };
+      // 1) Via une session existante (déjà vérifié → réponse honnête)
+      if (!body.data.email) {
+        const auth = await requireAuth();
+        const user = await db.user.findUnique({ where: { id: auth.user.id } });
+        if (!user) throw new Error("utilisateur_introuvable");
+        if (user.emailVerifiedAt) return { ok: true, alreadyVerified: true };
 
-      // Anti-abus persisté : 10 renvois / heure par email (audit P1)
-      const rl = await consumeRateLimitWindow(
-        `VERIFY:${sha256Hex(user.email.toLowerCase().trim())}`,
-        VERIFY_LIMIT,
-        VERIFY_WINDOW_MS
+        // Anti-abus persisté : 10 renvois / heure par email (audit P1)
+        const rl = await consumeRateLimitWindow(
+          `VERIFY:${sha256Hex(user.email.toLowerCase().trim())}`,
+          VERIFY_LIMIT,
+          VERIFY_WINDOW_MS
+        );
+        if (!rl.allowed) {
+          return Response.json({ error: "trop_de_tentatives", retryAfterSeconds: rl.retryAfterSeconds }, { status: 429 });
+        }
+
+        const resultat = await renvoyerLien(user, req);
+        if (resultat.sent) return { ok: true, delivery: "email" };
+        if (process.env.NODE_ENV === "production") throw new Error("envoi_email_echoue");
+        return {
+          ok: true,
+          delivery: "local_reveal",
+          deliveryNote:
+            "Aucun service e-mail n'est configuré sur ce déploiement (connecteur Resend absent) : le lien est affiché ici uniquement en développement — il ne le sera plus dès que RESEND_API_KEY sera configurée.",
+          verifyPath: `/verification-email?token=${resultat.token}`,
+        };
+      }
+
+      // 2) Sans session (compte non vérifié, écran de connexion) — l'e-mail
+      // du corps remplace toute session : c'est la voie de reprise honnête.
+      const email = body.data.email.toLowerCase().trim();
+      // Anti-énumération en masse : 5 appels / 15 min par IP, indépendamment
+      // des adresses essayées.
+      const rlIp = await consumeRateLimitWindow(
+        `VERIFY_RESEND_IP:${sha256Hex(clientIp(req))}`,
+        RESEND_IP_LIMIT,
+        RESEND_IP_WINDOW_MS
       );
+      if (!rlIp.allowed) {
+        return Response.json({ error: "trop_de_tentatives", retryAfterSeconds: rlIp.retryAfterSeconds }, { status: 429 });
+      }
+      const rl = await consumeRateLimitWindow(`VERIFY:${sha256Hex(email)}`, VERIFY_LIMIT, VERIFY_WINDOW_MS);
       if (!rl.allowed) {
         return Response.json({ error: "trop_de_tentatives", retryAfterSeconds: rl.retryAfterSeconds }, { status: 429 });
       }
 
-      const token = await issueAuthToken(user.id, "VERIFICATION_EMAIL");
-
-      if (resendConfigured()) {
-        // Envoi réel via Resend : le lien n'est jamais révélé dans la réponse.
-        const link = `${appOriginFromRequest(req)}/verification-email?token=${token}`;
-        const sent = await sendEmail({
-          to: user.email,
-          subject: "Vérification de votre adresse e-mail — HESYD ONE",
-          html: systemEmailHtml(
-            "Vérification de l'adresse e-mail",
-            `<p>Confirmez l'adresse ${user.email} pour activer toutes les fonctions de votre espace HESYD ONE.</p><p>Ce lien est valable 24 heures et à usage unique.</p>`,
-            { label: "Vérifier mon adresse e-mail", url: link }
-          ),
-        });
-        if (sent.sent) return { ok: true, delivery: "email" };
-        if (process.env.NODE_ENV === "production") throw new Error("envoi_email_echoue");
+      const user = await db.user.findUnique({ where: { email } });
+      // Réponse générique en production : aucune divulgation d'existence.
+      if (!user || user.emailVerifiedAt || !verificationApplicable()) {
+        return process.env.NODE_ENV === "production"
+          ? RENVOI_GENERIQUE
+          : { ...RENVOI_GENERIQUE, note: "dev: compte introuvable, déjà vérifié ou vérification inapplicable." };
       }
 
-      if (process.env.NODE_ENV === "production") {
-        // Jamais de reveal en production : sans canal d'envoi réel, échec honnête.
-        return Response.json({ error: "email_non_configure" }, { status: 503 });
-      }
-
+      const resultat = await renvoyerLien(user, req);
+      if (resultat.sent) return RENVOI_GENERIQUE;
+      if (process.env.NODE_ENV === "production") throw new Error("envoi_email_echoue");
       return {
-        ok: true,
+        ...RENVOI_GENERIQUE,
         delivery: "local_reveal",
-        deliveryMode: "LOCAL_REVEAL",
         deliveryNote:
           "Aucun service e-mail n'est configuré sur ce déploiement (connecteur Resend absent) : le lien est affiché ici uniquement en développement — il ne le sera plus dès que RESEND_API_KEY sera configurée.",
-        verifyPath: `/verification-email?token=${token}`,
+        verifyPath: `/verification-email?token=${resultat.token}`,
       };
     }
 
+    // ——— Consommation du lien à jeton ———
     if (!body.data.token) throw new Error("token_requis");
     // MINEURE-6 (audit) : fenêtre de débit sur la CONSOMMATION du token, avant
     // toute lecture en base — même motif persisté par IP que register /
@@ -93,6 +146,7 @@ export async function POST(req: Request) {
     if (!user) throw new Error("utilisateur_introuvable");
     if (!user.emailVerifiedAt) {
       await db.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+      await logAudit({ userId, action: "EMAIL_VERIFIE", entityType: "User", entityId: userId });
     }
     return { ok: true, verified: true, email: user.email };
   });

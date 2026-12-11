@@ -71,7 +71,7 @@ bun run dev        # http://localhost:3000
 bun run lint && bun run typecheck && bun run test
 
 # 7. Scénarios métier E2E navigateur (build de production + PostgreSQL de test)
-bun run test:e2e   # 16 parcours réels — voir e2e/README.md
+bun run test:e2e   # 17 parcours réels — voir e2e/README.md
 ```
 
 **Déploiement Vercel + Neon + UploadThing** : procédure complète dans
@@ -134,7 +134,7 @@ prisma/migrations/  # migrations versionnées PostgreSQL (baseline 0_init_postgr
 storage/            # repli dev uniquement (jamais commité) — voir .gitignore
 tests/              # tests unitaires Vitest (crypto, TOTP RFC 6238, sanitisation,
                      # cron, liens signés, nommage d'archive)
-e2e/                # scénarios métier Playwright : 16 parcours réels contre le
+e2e/                # scénarios métier Playwright : 17 parcours réels contre le
                      # build de production + PostgreSQL de test (e2e/README.md)
 .github/workflows/  # CI : lint → tsc → tests → prisma validate → build → e2e
 ```

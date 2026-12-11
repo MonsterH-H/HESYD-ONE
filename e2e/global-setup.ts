@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { createConnection } from "net";
+import { createServer, type Server } from "http";
 import path from "path";
 
 /**
@@ -28,12 +29,14 @@ type E2ERuntime = {
   baseURL: string;
   controlUrl: string; // DSN PostgreSQL (contrôles directs des tests)
   cronSecret: string;
+  resendStubUrl: string; // récepteur local des e-mails transactionnels (aucun identifiant externe)
 };
 
 const runtimeFile = path.join(process.cwd(), ".e2e", "runtime.json");
 
 const PG_PORT = Number(process.env.E2E_PG_PORT ?? 5433);
 const APP_PORT = Number(process.env.E2E_PORT ?? 3100);
+const RESEND_STUB_PORT = Number(process.env.E2E_RESEND_PORT ?? 3199);
 const DB_NAME = "hesyd_e2e";
 const DB_USER = "postgres";
 const EMBEDDED_NATIVE = "node_modules/@embedded-postgres/linux-x64/native/bin";
@@ -168,7 +171,50 @@ function run(cmd: string, args: string[], env: NodeJS.ProcessEnv) {
   if (res.status !== 0) throw new Error(`${cmd} ${args.join(" ")} echoue (code ${res.status})`);
 }
 
+// ——— Récepteur local des e-mails transactionnels (mission auth 2026-12) ———
+// RESEND_BASE_URL pointe l'application vers ce récepteur : le connecteur
+// Resend est « configuré » (verificationApplicable() = true) et les envois
+// RÉELS du serveur de production sont enregistrés (objet JSON complet) dans
+// .e2e/emails.json — aucune divulgation, aucun identifiant externe, aucune
+// simulation : c'est le vrai code applicatif qui effectue les POST /emails.
+let resendStub: Server | null = null;
+const emailsFile = path.join(process.cwd(), ".e2e", "emails.json");
+
+function startResendStub() {
+  writeFileSync(emailsFile, "[]");
+  resendStub = createServer((req, res) => {
+    if (req.method !== "POST" || !req.url?.startsWith("/emails")) {
+      res.writeHead(404).end();
+      return;
+    }
+    let body = "";
+    req.on("data", (c: Buffer) => (body += c.toString("latin1")));
+    req.on("end", () => {
+      try {
+        const parsed = JSON.parse(body || "{}") as { to?: string[] | string; subject?: string; html?: string };
+        const to = Array.isArray(parsed.to) ? parsed.to.join(",") : String(parsed.to ?? "");
+        const subject = String(parsed.subject ?? "");
+        const html = String(parsed.html ?? "");
+        if (!to || !subject) throw new Error("champs_manquants");
+        const emails = JSON.parse(readFileSync(emailsFile, "utf8")) as unknown[];
+        emails.push({ to, subject, html, at: new Date().toISOString() });
+        writeFileSync(emailsFile, JSON.stringify(emails, null, 2));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: `stub-${emails.length}` }));
+      } catch {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "requete_invalide" }));
+      }
+    });
+  });
+  resendStub.listen(RESEND_STUB_PORT, "127.0.0.1");
+}
+
 export async function stopServerAndDb() {
+  if (resendStub) {
+    resendStub.close();
+    resendStub = null;
+  }
   if (server) {
     server.kill("SIGTERM");
     await new Promise((r) => setTimeout(r, 600));
@@ -209,6 +255,12 @@ export default async function globalSetup() {
   // 3 — Seed du catalogue d'offres (TRIAL / STANDARD / ENTREPRISE)
   run("node", ["e2e/seed-plans.mjs"], migrateEnv);
 
+  // 3.5 — Récepteur local des e-mails transactionnels (aucun identifiant externe)
+  startResendStub();
+  await waitTcp(RESEND_STUB_PORT, "resend-stub");
+  const resendStubUrl = `http://127.0.0.1:${RESEND_STUB_PORT}`;
+  log(`récepteur e-mail prêt : ${resendStubUrl}`);
+
   // 4 — Serveur de production standalone
   const serverEntry = path.join(process.cwd(), ".next", "standalone", "server.js");
   if (!existsSync(serverEntry)) {
@@ -230,6 +282,13 @@ export default async function globalSetup() {
       CRON_SECRET: cronSecret,
       HESYD_STORAGE: "local", // repli développement explicite (HESYD_STORAGE, D24)
       DRIVE_ENCRYPTION_KEY: "e2e".repeat(32), // 64 hex — AES-256-GCM des secrets TOTP/Drive
+      // Mission auth (2026-12) : connecteur Resend « configuré » vers le
+      // récepteur local — la politique de vérification e-mail stricte
+      // s'applique réellement (inscriptions sans session, connexion
+      // verrouillée, e-mails réellement émis par le code de production).
+      RESEND_API_KEY: "e2e-local-stub",
+      RESEND_BASE_URL: resendStubUrl,
+      RESEND_FROM: "HESYD ONE <notifications@hesyd-e2e.test>",
     },
     stdio: "inherit",
   });
@@ -239,6 +298,6 @@ export default async function globalSetup() {
   log(`serveur prêt : ${body}`);
   writeFileSync(
     runtimeFile,
-    JSON.stringify({ baseURL, controlUrl: dbUrl, cronSecret } satisfies E2ERuntime, null, 2),
+    JSON.stringify({ baseURL, controlUrl: dbUrl, cronSecret, resendStubUrl } satisfies E2ERuntime, null, 2),
   );
 }

@@ -6,13 +6,17 @@ import { createTrialOrganization } from "@/lib/provisioning";
 import { issueAuthToken } from "@/lib/auth-tokens";
 import { clientIp, consumeRateLimitWindow } from "@/lib/rate-limit";
 import { appOriginFromRequest } from "@/lib/oauth-google";
-import { resendConfigured, sendEmail, systemEmailHtml } from "@/lib/connectors/resend";
+import { resendConfigured, sendEmail } from "@/lib/connectors/resend";
+import { verificationApplicable } from "@/lib/auth-policy";
+import { emailVerification as contenuVerification, type Locale } from "@/lib/emails";
+import { logAudit } from "@/lib/audit";
 
 const schema = z.object({
   name: z.string().min(2).max(80),
   email: z.string().email(),
   password: z.string().min(8).max(72),
   organizationName: z.string().min(2).max(80),
+  locale: z.enum(["fr", "en"]).optional(),
 });
 
 const REGISTER_LIMIT = 5;
@@ -26,13 +30,16 @@ type EmailVerificationDelivery = {
 };
 
 /**
- * Inscription réelle : organisation en essai 14 jours sans paiement,
- * référentiel de départ (client Général + dépôt direct) et token de
- * vérification d'adresse e-mail (usage unique, 24 h). Livraison honnête,
- * jamais simulée (audit P0 — LOCAL_REVEAL en production) : e-mail réel via
- * Resend si configuré ; lien révélé uniquement en développement ; en
- * production sans canal d'envoi, le compte est créé quand même mais le
- * statut « verification_email_non_envoyee » est explicite.
+ * Inscription réelle (mission auth 2026-12) : organisation d'essai 14 jours
+ * sans paiement, référentiel de départ (client Général + dépôt direct).
+ *
+ * Politique d'accès (src/lib/auth-policy.ts) : quand la vérification
+ * d'adresse e-mail est applicable (Resend configuré, ou développement), le
+ * compte est créé SANS session — l'accès à l'espace privé exige le clic sur
+ * le lien de vérification (token réel à usage unique, 24 h) puis la
+ * connexion. En production sans canal d'envoi, le compte est vérifié à la
+ * création (mode dégradé documenté) et la session est posée : jamais de
+ * « compte fantôme » bloqué sans possibilité de vérification.
  */
 export async function POST(req: Request) {
   return handle(async () => {
@@ -49,64 +56,79 @@ export async function POST(req: Request) {
     const existing = await db.user.findUnique({ where: { email } });
     if (existing) throw new Error("email_deja_utilise");
 
-    // Correction d'audit : l'origine des liens e-mail est résolue AVANT toute
-    // création de compte — en production avec Resend configuré mais sans APP_URL,
-    // la requête échoue proprement : plus jamais de « compte fantôme » créé derrière
+    // L'origine des liens e-mail est résolue AVANT toute création de compte —
+    // en production avec Resend configuré mais sans APP_URL, la requête
+    // échoue proprement : plus jamais de « compte fantôme » créé derrière
     // une réponse d'erreur. Sans Resend, aucune origine n'est nécessaire.
     const origin = resendConfigured() ? appOriginFromRequest(req) : null;
+
+    const applicable = verificationApplicable();
+    const locale: Locale = body.data.locale === "en" ? "en" : "fr";
 
     const user = await db.user.create({
       data: {
         email,
         name: body.data.name.trim(),
         passwordHash: hashPassword(body.data.password),
+        locale,
+        // Mode dégradé (production sans canal d'envoi) : compte vérifié à la
+        // création — aucun lien ne pourrait être délivré, bloquer serait
+        // un verrouillage définitif sans recours.
+        ...(applicable ? {} : { emailVerifiedAt: new Date() }),
       },
     });
 
     const { organization, trialEndsAt } = await createTrialOrganization(user.id, body.data.organizationName);
 
-    // Vérification d'adresse e-mail (CDC §4) — token réel à usage unique
-    const verifyToken = await issueAuthToken(user.id, "VERIFICATION_EMAIL");
-
     let emailVerification: EmailVerificationDelivery;
 
-    if (resendConfigured()) {
-      // Envoi réel via Resend : le lien n'est jamais révélé dans la réponse.
-      const link = `${origin}/verification-email?token=${verifyToken}`;
-      const sent = await sendEmail({
-        to: email,
-        subject: "Vérification de votre adresse e-mail — HESYD ONE",
-        html: systemEmailHtml(
-          "Vérification de l'adresse e-mail",
-          `<p>Bienvenue dans votre espace HESYD ONE. Confirmez l'adresse ${email} pour activer toutes les fonctions.</p><p>Ce lien est valable 24 heures et à usage unique.</p>`,
-          { label: "Vérifier mon adresse e-mail", url: link }
-        ),
-      });
-      if (sent.sent) {
-        emailVerification = { required: true, delivery: "email" };
+    if (!applicable) {
+      // Production sans Resend : vérification inapplicable, accès direct honnête.
+      emailVerification = { required: false, delivery: "email" };
+      await createSession(user.id);
+    } else {
+      // Vérification exigée : token réel à usage unique (24 h), aucune session.
+      const verifyToken = await issueAuthToken(user.id, "VERIFICATION_EMAIL");
+
+      if (resendConfigured()) {
+        // Envoi réel via Resend : le lien n'est jamais révélé dans la réponse.
+        const link = `${origin}/verification-email?token=${verifyToken}`;
+        const contenu = contenuVerification(locale, email, link);
+        const sent = await sendEmail({ to: email, ...contenu });
+        if (sent.sent) {
+          emailVerification = { required: true, delivery: "email" };
+        } else if (process.env.NODE_ENV === "production") {
+          // Le compte existe mais aucun lien n'a pu partir : le renvoi depuis
+          // l'écran de connexion restera la voie de reprise honnête.
+          emailVerification = { required: true, delivery: "verification_email_non_envoyee", raison: sent.code };
+        } else {
+          emailVerification = {
+            required: true,
+            delivery: "local_reveal",
+            verifyPath: `/verification-email?token=${verifyToken}`,
+          };
+        }
       } else if (process.env.NODE_ENV === "production") {
-        emailVerification = { required: true, delivery: "verification_email_non_envoyee", raison: sent.code };
+        // Atteint uniquement en mode hybride non-applicable — défensif honnête.
+        emailVerification = { required: true, delivery: "verification_email_non_envoyee", raison: "email_non_configure" };
       } else {
+        // Développement sans Resend : reveal local, clairement libellé.
         emailVerification = {
           required: true,
           delivery: "local_reveal",
           verifyPath: `/verification-email?token=${verifyToken}`,
         };
       }
-    } else if (process.env.NODE_ENV === "production") {
-      // Production sans Resend : compte créé quand même, statut explicite,
-      // aucune révélation de lien.
-      emailVerification = { required: true, delivery: "verification_email_non_envoyee", raison: "email_non_configure" };
-    } else {
-      // Développement sans Resend : reveal local, clairement libellé.
-      emailVerification = {
-        required: true,
-        delivery: "local_reveal",
-        verifyPath: `/verification-email?token=${verifyToken}`,
-      };
     }
 
-    await createSession(user.id);
+    await logAudit({
+      userId: user.id,
+      action: "INSCRIPTION",
+      entityType: "User",
+      entityId: user.id,
+      after: { verification: emailVerification.delivery, locale },
+    });
+
     return {
       ok: true,
       organization: { slug: organization.slug, name: organization.name },

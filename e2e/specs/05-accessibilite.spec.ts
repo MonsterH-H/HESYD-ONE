@@ -9,7 +9,7 @@ import { creerOrganisation, ouvrirApplication, runtime } from "../helpers";
 
 test.describe.configure({ mode: "serial" });
 
-test("16 · accessibilité : tabs clavier WAI-ARIA + mobile sans débordement", async ({ page, browser }) => {
+test("17 · accessibilité : tabs clavier WAI-ARIA + mobile sans débordement", async ({ page, browser }) => {
   await creerOrganisation(page.context(), "a11y");
   await ouvrirApplication(page);
 

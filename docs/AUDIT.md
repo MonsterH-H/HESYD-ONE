@@ -799,3 +799,98 @@ mission : un build réussi n'est pas une fonctionnalité vérifiée.
   identifiants — Neon, UploadThing, Google OAuth/Drive/Document AI, Azure AI
   Foundry, Polar, Resend, WhatsApp Meta, Sentry. Checklist de vérification
   post-déploiement : `docs/DEPLOIEMENT-VERCEL.md` §5.6.
+
+---
+
+## §20 — Mission auth + UX mobile (2026-12-11, branche `mission-auth-ux-production`)
+
+Objectif : corriger à la racine le défaut de conception d'authentification
+(accès immédiat à l'espace privé après inscription, e-mail de vérification
+ignoré) et livrer une expérience mobile réellement conçue pour mobile.
+
+### 20.1 Authentification — refonte de la porte d'accès (D33)
+
+**Comportement défectueux constaté (causes racines)** :
+- `POST /api/auth/register` posait une session immédiate (ligne `createSession`)
+  → l'espace privé était accessible sans e-mail vérifié ;
+- `POST /api/auth/login` ne contrôlait jamais `emailVerifiedAt` → contournement
+  direct par la connexion ;
+- le callback OAuth Google créait des comptes SANS `emailVerifiedAt` alors que
+  Google a déjà vérifié l'adresse → comptes OAuth à jamais « non vérifiés » ;
+- l'acceptation d'invitation ne marquait pas `emailVerifiedAt` (la maîtrise de
+  la boîte est pourtant prouvée par la réception du lien) ;
+- le renvoi du lien exigeait une session — impossible pour un compte justement
+  verrouillé par absence de vérification ;
+- `getAuth()` acceptait les sessions résiduelles non vérifiées ;
+- le frontend ignorait la réponse `emailVerification` de l'inscription (aucun
+  écran de confirmation : bascule directe sur l'espace).
+
+**Architecture retenue** (src/lib/auth-policy.ts — trois régimes honnêtes) :
+1. **Resend configuré (production réelle)** : vérification EXIGÉE. L'inscription
+   crée le compte et l'organisation d'essai SANS session ; l'écran de
+   confirmation dédié explique la marche à suivre ; la connexion refuse
+   (`403 email_non_verifie`) ; le renvoi du lien fonctionne SANS session
+   (réponse générique anti-énumération) ; `getAuth()` invalide toute session
+   non vérifiée ; l'étape MFA n'est jamais émise pour un compte non vérifié.
+2. **Développement** : même exigence, lien révélé localement (LOCAL_REVEAL
+   clairement libellé) — le parcours réel reste testable de bout en bout.
+3. **Production sans canal d'envoi (Resend absent)** : la vérification est
+   inapplicable — bloquer verrouillerait définitivement tout compte sans
+   recours. Mode dégradé documenté : compte vérifié à la création/connexion.
+   Configurer `RESEND_API_KEY` rétablit l'exigence stricte.
+
+**Correctifs associés** : e-mails transactionnels localisés (fr/en,
+src/lib/emails.ts — vérification + réinitialisation) ; révocation des jetons
+de vérification précédents au renvoi (un seul lien actif) ; `AUTH_TTL` et
+usage unique inchangés (24 h) ; journal d'audit `EMAIL_VERIFIE` ;
+`INSCRIPTION` tracée ; pré-remplissage de l'écran de connexion à la fin du
+flux de vérification ; bannière in-app devenue code mort SUPPRIMÉE (un compte
+non vérifié ne peut plus détenir de session — D33).
+
+### 20.2 Expérience mobile (D34)
+
+- **Barre de navigation inférieure** (mobile uniquement) : Aperçu, Fichiers,
+  Boîte, Agent + « Plus » — libellés courts dédiés, cibles ≥ 44 px, indicateur
+  actif, `env(safe-area-inset-bottom)` iOS, aucun doublon avec le panneau.
+- **Panneau latéral mobile** (Sheet Radix side=left) : marque + organisation,
+  commutateur d'espaces (Documents/Opérateur + Plateforme), crédits réels du
+  plan, toutes les sections, profil, déconnexion — Échap, clic extérieur,
+  piège de focus et verrou de défilement natifs.
+- **Suppression de l'empilement** : l'ancienne rangée de puces défilables et
+  les blocs espaces/crédits superposés (~200 px de chrome avant le contenu)
+  disparaissent au profit d'un en-tête compact (menu, titre, actions).
+- Bureau inchangé (barre latérale existante). Main avec dégagement pour la
+  barre fixe. Vérifié par captures réelles (VLM) à 375 px et 1280 px.
+
+### 20.3 Harnais E2E — récepteur e-mail local (D35)
+
+`RESEND_BASE_URL` (optionnel, défaut inchangé `https://api.resend.com`)
+permet les passerelles auto-hébergées ET le récepteur local du harnais : le
+serveur de production E2E émet réellement ses e-mails vers ce récepteur, qui
+les enregistre (`.e2e/emails.json`) — les scénarios extraisent le jeton de
+l'e-mail réel et complètent le parcours complet SANS identifiant externe.
+
+**Suite portée à 17 scénarios** : le 02 (parcours d'inscription complet :
+aucun shell → écran de confirmation → sonde de session négative → connexion
+refusée → e-mail réel reçu → lien à usage unique consommé → connexion →
+essai + référentiel vérifiés) et le 03 (réutilisation du jeton refusée) ;
+renumérotation cohérente 01–17 ; helpers `creerOrganisation` suivent le
+parcours réel complet (inscription → vérification → connexion).
+
+### 20.4 Vérifications exécutées à la livraison
+
+- `tsc --noEmit` : 0 erreur · ESLint : 0 erreur / 0 avertissement.
+- Vitest : 44/44 (38 + 6 nouveaux — régimes de politique et e-mails localisés).
+- Playwright : **17/17** (exécution complète contre le build de production,
+  serveur standalone + PostgreSQL embarqué + récepteur e-mail local).
+- Build de production : OK (standalone + traçage pdfjs inchangé).
+- Captures visuelles réelles vérifiées (mobile 375 px : barre inférieure et
+  panneau ; confirmation post-inscription ; bureau : shell + connexion).
+
+### 20.5 Variables d'environnement
+
+Nouvelle variable optionnelle documentée dans `.env.example` :
+`RESEND_BASE_URL` (passerelle auto-hébergée / harnais E2E ; défaut
+`https://api.resend.com`). Aucune autre nouvelle variable ; aucun identifiant
+inventé. En production, `RESEND_API_KEY` rétablit la vérification stricte —
+sans elle, le mode dégradé « vérification inapplicable » s'applique.
