@@ -43,16 +43,19 @@ export async function POST(req: Request) {
 
     const user = await db.user.findUnique({ where: { email } });
     if (!user || user.status !== "ACTIF") {
-      registerFailure(email, ip);
+      // D39 : l'écriture de l'échec est ATTENDUE — fire-and-forget laissait le
+      // compteur en retard d'une écriture sous charge : le verrou progressif
+      // basculait un essai trop tard (sous-comptage des échecs en base).
+      await registerFailure(email, ip);
       throw new Error("identifiants_invalides");
     }
     if (!user.passwordHash) {
       // Compte créé via Google : réponse honnête, le client propose Google.
-      registerFailure(email, ip);
+      await registerFailure(email, ip);
       throw new Error("compte_google_sans_mot_de_passe");
     }
     if (!verifyPassword(body.data.password, user.passwordHash)) {
-      registerFailure(email, ip);
+      await registerFailure(email, ip);
       throw new Error("identifiants_invalides");
     }
 

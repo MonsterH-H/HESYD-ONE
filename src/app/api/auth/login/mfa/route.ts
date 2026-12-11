@@ -39,12 +39,13 @@ export async function POST(req: Request) {
     const secret = resolveSecret(user.mfaSecret);
     const step = verifyTotpStep(secret, body.data.code);
     if (step === null) {
-      registerFailure(email, ip);
+      // D39 : échec ATTENDU — voir /api/auth/login (compteur jamais en retard).
+      await registerFailure(email, ip);
       throw new Error("code_mfa_invalide");
     }
     // Garde anti-rejeu : un pas déjà consommé (ou antérieur) est refusé.
     if (user.mfaLastUsedStep !== null && step <= user.mfaLastUsedStep) {
-      registerFailure(email, ip);
+      await registerFailure(email, ip);
       throw new Error("code_mfa_deja_utilise");
     }
 
