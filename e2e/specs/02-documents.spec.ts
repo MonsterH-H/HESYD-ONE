@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import {
+  aiChatDisponible,
   construirePdf,
   creerOrganisation,
   deposerDocument,
@@ -64,7 +65,14 @@ test("09 · dépôt web : PDF réel archivé avec preuve (after asynchrone)", as
   expect(["Facture", "NON_CLASSES", "Justificatif", "Rapport", "Note", "Contrat", "Correspondance", "Relevé", "Bon de commande", "Attestation", "Photo"]).toContain(f.category);
 
   // Fiche documentaire accessible avec chaîne de garde complète — l'état
-  // ARCHIVE précède l'indexation : attente de la chaîne entière (jamais simulée)
+  // ARCHIVE précède l'indexation : attente de la chaîne entière (jamais simulée).
+  // D38 : l'étape INDEX n'existe que si la classification IA a RÉELLEMENT
+  // répondu (sonde du harnais). Sans fournisseur (CI publique sans secret),
+  // l'indexation reste honnêtement EN_ATTENTE : la chaîne attendue est la
+  // chaîne réelle, sans INDEX — jamais un succès simulé.
+  const etapesAttendues = aiChatDisponible()
+    ? ["PARSE", "CLASSIFY", "ARCHIVE", "INDEX"]
+    : ["PARSE", "CLASSIFY", "ARCHIVE"];
   await expect
     .poll(
       async () => {
@@ -75,7 +83,7 @@ test("09 · dépôt web : PDF réel archivé avec preuve (after asynchrone)", as
       },
       { timeout: 60_000 },
     )
-    .toEqual(expect.arrayContaining(["PARSE", "CLASSIFY", "ARCHIVE", "INDEX"]));
+    .toEqual(expect.arrayContaining(etapesAttendues));
   const detailFinal = await page.request.get(`/api/files/${f.id}`);
   const df = (await detailFinal.json()) as { receptions: { status: string }[] };
   expect(df.receptions.every((r) => r.status === "TRAITEE")).toBe(true); // réception clôturée
