@@ -23,7 +23,19 @@ export async function POST(req: Request) {
     const email = invite.email;
     let user = await db.user.findUnique({ where: { email } });
     if (!user) {
-      user = await db.user.create({ data: { email, name: body.data.name.trim(), passwordHash: hashPassword(body.data.password) } });
+      user = await db.user.create({
+        data: {
+          email,
+          name: body.data.name.trim(),
+          passwordHash: hashPassword(body.data.password),
+          // Mission auth (2026-12) : l'invitation a été REÇUE à cette adresse
+          // (lien à jeton) — l'acceptation prouve la maîtrise de la boîte.
+          emailVerifiedAt: new Date(),
+        },
+      });
+    } else if (!user.emailVerifiedAt) {
+      // Membre existant acceptant une invitation : maîtrise de la boîte prouvée.
+      await db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
     }
     const already = await db.membership.findFirst({ where: { organizationId: invite.organizationId, userId: user.id } });
     if (!already) {

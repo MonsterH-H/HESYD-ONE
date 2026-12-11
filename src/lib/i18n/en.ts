@@ -6,6 +6,12 @@ export const en: Record<string, string> = {
   // Navigation
   "nav.overview": "Overview",
   "nav.mainNav": "Main navigation",
+  "nav.menu": "Menu",
+  "nav.bar.overview": "Overview",
+  "nav.bar.files": "Files",
+  "nav.bar.inbox": "Inbox",
+  "nav.bar.assistant": "Agent",
+  "nav.more": "More",
   "nav.sections": "Sections",
   "nav.clients": "Clients",
   "nav.groups": "WhatsApp groups",
@@ -564,6 +570,19 @@ export const en: Record<string, string> = {
   "auth.login.googleOnly": "This account uses Google. Sign in with the Google button below.",
   "auth.or": "or",
 
+  // ——— E-mail verification: signup confirmed & sign-in gated (auth mission 2026-12) ———
+  "auth.verification.title": "Verify your e-mail address",
+  "auth.verification.subtitle": "Your organization is ready. To open your workspace, confirm the address {email}: a single-use link, valid for 24 hours, has just been sent. No access is possible before confirmation.",
+  "auth.verification.sentBox": "A verification e-mail has been sent to your address.",
+  "auth.verification.notSent": "The verification e-mail could not be sent right now. Try again below or contact the operator if the problem persists.",
+  "auth.verification.resend": "Send the link again",
+  "auth.verification.resentIn": "Available again in {secondes} s",
+  "auth.verification.resent": "A new link has been sent to your address. It expires in 24 hours.",
+  "auth.verification.backLogin": "Back to sign in",
+  "auth.verification.help": "After opening the link, sign in with your e-mail and password.",
+  "auth.verification.blockedTitle": "E-mail address not verified",
+  "auth.verification.blockedSubtitle": "Your password is correct, but the address {email} has not been verified yet: workspace access stays closed. Open the link sent to that address, or request a new one below.",
+
   // ————— The two spaces —————
   "space.switcher": "Choose a space",
   "space.documents": "Documents",
@@ -815,18 +834,11 @@ export const en: Record<string, string> = {
   "auth.verify.title": "Email address verification",
   "auth.verify.pending": "Verifying the link…",
   "auth.verify.success": "Email address verified",
-  "auth.verify.successDetail": "Your address is confirmed. You can return to the application.",
-  "auth.verify.error": "This link is invalid or expired. Request a new one from the banner in your workspace.",
-  "auth.verify.continue": "Back to the application",
+  "auth.verify.successDetail": "Your address is confirmed. Sign in to access your workspace.",
+  "auth.verify.error": "This link is invalid, expired or already used. Request a new one from the sign-in screen.",
+  "auth.verify.continue": "Go to sign in",
 
   // ————— Unverified email banner (signed-in workspace) —————
-  "banner.emailUnverified": "Email address not verified",
-  "banner.emailVerifyNow": "Verify now",
-  "banner.verify.title": "Verify your email address",
-  "banner.verify.description": "A single-use verification link (24 hours) will be generated for {email}. While no email service is configured, the link is handed to you right here.",
-  "banner.verify.resend": "Send the link again",
-  "banner.verify.sent": "A verification email has just been sent to your address. It expires in 24 hours.",
-  "banner.verify.alreadyVerified": "Your address is already verified.",
 
   // ————— Two-factor authentication (profile) —————
   "profile.mfa.title": "Two-factor authentication (TOTP)",

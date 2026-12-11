@@ -281,10 +281,13 @@ export function ResetPasswordView({ token, onDone }: { token: string; onDone: ()
   );
 }
 
-/** Vérification d'adresse e-mail via lien à jeton — appel réel au montage, bannière verte au succès. */
-export function VerifyEmailView({ token, onDone }: { token: string; onDone: () => void }) {
+/** Vérification d'adresse e-mail via lien à jeton — appel réel au montage,
+ *  bannière verte au succès ; l'adresse vérifiée est transmise à onDone pour
+ *  pré-remplir l'écran de connexion (aucune session n'est posée ici). */
+export function VerifyEmailView({ token, onDone }: { token: string; onDone: (email?: string) => void }) {
   const { t } = useI18n();
   const [state, setState] = useState<"pending" | "success" | "error">("pending");
+  const [emailVerifie, setEmailVerifie] = useState<string | null>(null);
 
   const verifier = useCallback(async () => {
     try {
@@ -293,8 +296,13 @@ export function VerifyEmailView({ token, onDone }: { token: string; onDone: () =
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token }),
       });
-      const data = (await res.json().catch(() => null)) as { verified?: boolean } | null;
-      setState(res.ok && data?.verified ? "success" : "error");
+      const data = (await res.json().catch(() => null)) as { verified?: boolean; email?: string } | null;
+      if (res.ok && data?.verified) {
+        setEmailVerifie(data.email ?? null);
+        setState("success");
+      } else {
+        setState("error");
+      }
     } catch {
       setState("error");
     }
@@ -330,7 +338,7 @@ export function VerifyEmailView({ token, onDone }: { token: string; onDone: () =
             </p>
             <p className="text-[13px] leading-relaxed text-[var(--encre-2)]">{t("auth.verify.successDetail")}</p>
           </div>
-          <Button className="h-11 mt-6 w-full bg-[var(--cachet)] text-[var(--primary-foreground)] hover:bg-[var(--cachet)]/90" onClick={onDone}>
+          <Button className="h-11 mt-6 w-full bg-[var(--cachet)] text-[var(--primary-foreground)] hover:bg-[var(--cachet)]/90" onClick={() => onDone(emailVerifie ?? undefined)}>
             {t("auth.verify.continue")}
           </Button>
         </>
@@ -346,7 +354,7 @@ export function VerifyEmailView({ token, onDone }: { token: string; onDone: () =
               {t("auth.verify.error")}
             </p>
           </div>
-          <Button className="h-11 mt-6 w-full bg-[var(--cachet)] text-[var(--primary-foreground)] hover:bg-[var(--cachet)]/90" onClick={onDone}>
+          <Button className="h-11 mt-6 w-full bg-[var(--cachet)] text-[var(--primary-foreground)] hover:bg-[var(--cachet)]/90" onClick={() => onDone()}>
             {t("auth.verify.continue")}
           </Button>
         </>
@@ -356,7 +364,7 @@ export function VerifyEmailView({ token, onDone }: { token: string; onDone: () =
 }
 
 /** Écran plein cadre pour les liens à jeton (réinitialisation, vérification e-mail). */
-export function TokenFlowView({ flow, onDone }: { flow: NonNullable<AuthFlow>; onDone: () => void }) {
+export function TokenFlowView({ flow, onDone }: { flow: NonNullable<AuthFlow>; onDone: (email?: string) => void }) {
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="border-b" style={{ borderColor: "var(--bordure)" }}>
@@ -419,6 +427,89 @@ export function AuthView({
 
   const isSignup = mode === "signup";
 
+  // Pré-remplissage post-vérification : l'adresse vient d'être confirmée par
+  // le lien à jeton — l'écran de connexion démarre avec (une seule fois).
+  // setState différé d'un micro-tick — évite le rendu en cascade flaggé par
+  // react-hooks/set-state-in-effect (même convention que le reste du fichier).
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      const prefill = useAppStore.getState().loginPrefill;
+      if (prefill) {
+        setEmail(prefill);
+        useAppStore.getState().setLoginPrefill(null);
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  // ——— Mission auth (2026-12) : confirmation post-inscription & verrou e-mail ———
+  // Écran dédié après une inscription dont la vérification est exigée : aucune
+  // session n'a été posée, l'espace privé reste inaccessible jusqu'au lien.
+  const [signupDone, setSignupDone] = useState<{
+    delivery: string;
+    verifyPath?: string;
+    raison?: string;
+  } | null>(null);
+  // Compte non vérifié rencontré à la connexion (code email_non_verifie).
+  const [verifBlocked, setVerifBlocked] = useState(false);
+  // Renvoi du lien de vérification (sans session — { resend, email }).
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendCountdown, setResendCountdown] = useState(0);
+  const [resendReveal, setResendReveal] = useState<{
+    deliveryNote?: string;
+    verifyPath?: string;
+  } | null>(null);
+  const [resendSent, setResendSent] = useState(false);
+
+  // Compte à rebours du renvoi (60 s) — délai avant un nouvel envoi (mission §4.2).
+  useEffect(() => {
+    if (resendCountdown <= 0) return;
+    const id = window.setInterval(() => setResendCountdown((v) => Math.max(0, v - 1)), 1000);
+    return () => window.clearInterval(id);
+  }, [resendCountdown]);
+
+  /** Renvoi réel du lien de vérification (sans session : voie de reprise). */
+  async function renvoyerVerification() {
+    if (resendBusy || !email.trim()) return;
+    setResendBusy(true);
+    setResendReveal(null);
+    try {
+      const res = await fetch("/api/auth/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resend: true, email: email.trim() }),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          deliveryMode?: string;
+          deliveryNote?: string;
+          verifyPath?: string;
+        } | null;
+        setResendSent(true);
+        setResendCountdown(60);
+        if (data?.verifyPath) {
+          setResendReveal({ deliveryNote: data.deliveryNote, verifyPath: data.verifyPath });
+        }
+        toast({ title: t("auth.verification.title"), description: t("auth.verification.resent") });
+      } else {
+        toast({ title: t("common.error"), description: t("common.errorNetwork"), variant: "destructive" });
+      }
+    } catch {
+      toast({ title: t("common.error"), description: t("common.errorNetwork"), variant: "destructive" });
+    } finally {
+      setResendBusy(false);
+    }
+  }
+
+  function ouvrirLienVerification(verifyPath: string) {
+    const token = tokenFromPath(verifyPath);
+    if (!token) return;
+    setResendReveal(null);
+    setSignupDone(null);
+    setVerifBlocked(false);
+    useAppStore.getState().setAuthFlow({ kind: "verify", token });
+  }
+
   // Détection réelle de la configuration Google (jamais simulée)
   useEffect(() => {
     let alive = true;
@@ -476,7 +567,13 @@ export function AuthView({
         ),
       });
       const data = (await res.json().catch(() => null)) as
-        | { mfaRequired?: boolean; mfaToken?: string; code?: string; retryAfterSeconds?: number }
+        | {
+            mfaRequired?: boolean;
+            mfaToken?: string;
+            code?: string;
+            retryAfterSeconds?: number;
+            emailVerification?: { required?: boolean; delivery?: string; verifyPath?: string; raison?: string };
+          }
         | null;
       if (res.ok) {
         if (data?.mfaRequired && data.mfaToken) {
@@ -488,10 +585,29 @@ export function AuthView({
           setMfaCanResend(false);
           return;
         }
-        // La session réelle recharge l'app shell (page.tsx bascule sur AppShell).
+        if (isSignup && data?.emailVerification?.required) {
+          // Mission auth (2026-12) : inscription réussie mais NON vérifiée —
+          // aucun accès : écran de confirmation explicite, renvoi possible.
+          setSignupDone({
+            delivery: data.emailVerification.delivery ?? "email",
+            verifyPath: data.emailVerification.verifyPath,
+            raison: data.emailVerification.raison,
+          });
+          setResendCountdown(60);
+          return;
+        }
+        // Session réelle posée (compte vérifié) : la page bascule sur AppShell.
         await useAppStore.getState().refreshSession();
       } else {
         const code = (data as { code?: string } | null)?.code;
+        if (code === "email_non_verifie") {
+          // Mission auth (2026-12) : connexion refusée sans session tant que
+          // l'adresse n'est pas vérifiée — panneau dédié avec renvoi.
+          setVerifBlocked(true);
+          setResendSent(false);
+          setResendReveal(null);
+          return;
+        }
         let desc: string;
         if (code === "compte_google_sans_mot_de_passe") {
           desc = t("auth.login.googleOnly");
@@ -652,6 +768,153 @@ export function AuthView({
     setForgotResult(null);
     // Ouverture du flux de réinitialisation dans la même SPA.
     useAppStore.getState().setAuthFlow({ kind: "reset", token });
+  }
+
+  // ——— Confirmation post-inscription (vérification exigée — aucun accès) ———
+  if (isSignup && signupDone) {
+    const echecEnvoi = signupDone.delivery === "verification_email_non_envoyee";
+    return (
+      <div className="w-full max-w-md">
+        <Image
+          src="/logo-seal.png"
+          alt=""
+          aria-hidden="true"
+          width={1024}
+          height={1024}
+          sizes="72px"
+          className="mb-6 size-[72px] rounded-full object-cover shadow-cachet select-none"
+          draggable={false}
+        />
+        <h1 className="font-display text-[25px] leading-tight">{t("auth.verification.title")}</h1>
+        <p className="mt-4 text-[14.5px] leading-relaxed text-[var(--encre-2)]">
+          {t("auth.verification.subtitle").replace("{email}", email.trim())}
+        </p>
+
+        <div
+          className={`mt-6 rounded-md border px-4 py-3.5 ${echecEnvoi ? "" : ""}`}
+          style={
+            echecEnvoi
+              ? { background: "var(--erreur-fond)", borderColor: "var(--bordure)" }
+              : { background: "var(--ruban-fond)", borderColor: "var(--bordure)" }
+          }
+          role="status"
+        >
+          <p
+            className="text-[13.5px] leading-relaxed"
+            style={{ color: echecEnvoi ? "var(--erreur)" : "var(--ruban)" }}
+          >
+            {echecEnvoi ? t("auth.verification.notSent") : t("auth.verification.sentBox")}
+          </p>
+        </div>
+
+        <div className="mt-6 grid gap-3">
+          <Button
+            type="button"
+            disabled={resendBusy || resendCountdown > 0}
+            className="h-11 w-full bg-[var(--cachet)] text-[var(--primary-foreground)] hover:bg-[var(--cachet)]/90"
+            onClick={() => void renvoyerVerification()}
+          >
+            {resendBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+            {resendCountdown > 0
+              ? fmt(t("auth.verification.resentIn"), { secondes: resendCountdown })
+              : t("auth.verification.resend")}
+          </Button>
+
+          {signupDone.verifyPath ? (
+            <DeliveryReveal
+              note={
+                "Aucun service e-mail n'est configuré sur ce déploiement (connecteur Resend absent) : le lien est affiché ici uniquement en développement — il ne le sera plus dès que RESEND_API_KEY sera configurée."
+              }
+              path={signupDone.verifyPath}
+              onOpen={() => ouvrirLienVerification(signupDone.verifyPath!)}
+            />
+          ) : resendReveal?.verifyPath ? (
+            <DeliveryReveal
+              note={resendReveal.deliveryNote ?? ""}
+              path={resendReveal.verifyPath}
+              onOpen={() => ouvrirLienVerification(resendReveal.verifyPath!)}
+            />
+          ) : null}
+
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 w-full border-[var(--bordure-forte)] bg-[var(--papier)] hover:bg-[var(--papier-leve)]"
+            onClick={() => {
+              setSignupDone(null);
+              setResendSent(false);
+              setResendReveal(null);
+              setResendCountdown(0);
+              onSwitch?.("login");
+            }}
+          >
+            {t("auth.verification.backLogin")}
+          </Button>
+        </div>
+
+        <p className="mt-6 text-[12.5px] leading-relaxed text-[var(--encre-3)]">{t("auth.verification.help")}</p>
+      </div>
+    );
+  }
+
+  // ——— Connexion bloquée : adresse non vérifiée (code email_non_verifie) ———
+  if (!isSignup && verifBlocked) {
+    return (
+      <div className="w-full max-w-md">
+        <Image
+          src="/logo-seal.png"
+          alt=""
+          aria-hidden="true"
+          width={1024}
+          height={1024}
+          sizes="72px"
+          className="mb-6 size-[72px] rounded-full object-cover shadow-cachet select-none"
+          draggable={false}
+        />
+        <h1 className="font-display text-[25px] leading-tight">{t("auth.verification.blockedTitle")}</h1>
+        <p className="mt-4 text-[14.5px] leading-relaxed text-[var(--encre-2)]">
+          {t("auth.verification.blockedSubtitle").replace("{email}", email.trim())}
+        </p>
+
+        <div className="mt-6 grid gap-3">
+          <Button
+            type="button"
+            disabled={resendBusy || resendCountdown > 0}
+            className="h-11 w-full bg-[var(--cachet)] text-[var(--primary-foreground)] hover:bg-[var(--cachet)]/90"
+            onClick={() => void renvoyerVerification()}
+          >
+            {resendBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+            {resendCountdown > 0
+              ? fmt(t("auth.verification.resentIn"), { secondes: resendCountdown })
+              : t("auth.verification.resend")}
+          </Button>
+
+          {resendReveal?.verifyPath ? (
+            <DeliveryReveal
+              note={resendReveal.deliveryNote ?? ""}
+              path={resendReveal.verifyPath}
+              onOpen={() => ouvrirLienVerification(resendReveal.verifyPath!)}
+            />
+          ) : null}
+
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 w-full border-[var(--bordure-forte)] bg-[var(--papier)] hover:bg-[var(--papier-leve)]"
+            onClick={() => {
+              setVerifBlocked(false);
+              setResendSent(false);
+              setResendReveal(null);
+              setResendCountdown(0);
+            }}
+          >
+            {t("auth.verification.backLogin")}
+          </Button>
+        </div>
+
+        <p className="mt-6 text-[12.5px] leading-relaxed text-[var(--encre-3)]">{t("auth.verification.help")}</p>
+      </div>
+    );
   }
 
   // ——— Deuxième étape MFA : remplace le formulaire le temps de la vérification ———

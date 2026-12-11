@@ -11,7 +11,11 @@
 // les flux appellants restent en mode LOCAL_REVEAL (développement uniquement) ou
 // renvoient email_non_configure — jamais un faux succès d'envoi.
 
-const RESEND_BASE_URL = "https://api.resend.com";
+// RESEND_BASE_URL (optionnel) : ne change PAS l'API par défaut ; permet de
+// router les envois via une passerelle auto-hébergée (proxy d'entreprise) et
+// d'exécuter le harnais E2E contre un récepteur local, sans aucun
+// identifiant externe (voir e2e/global-setup.ts).
+const RESEND_BASE_URL = process.env.RESEND_BASE_URL || "https://api.resend.com";
 
 export function resendConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY);

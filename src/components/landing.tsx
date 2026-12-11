@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { useI18n } from "@/lib/i18n";
+import { useAppStore } from "@/store/app";
 import { Cachet } from "@/components/app/cachet";
 import { HesydMark } from "@/components/app/hesyd-mark";
 import { AuthView, InviteAcceptView } from "@/components/auth-view";
@@ -207,7 +208,12 @@ function LanguageSwitch() {
 /** Page publique — thème clair « papier », registre éditorial, une seule signature visuelle : le cachet. */
 export default function Landing() {
   const { t, lang } = useI18n();
-  const [mode, setMode] = useState<Mode>("landing");
+  // Mission auth (2026-12) : une vérification vient d'être terminée (préfill
+  // en attente) → l'écran s'ouvre DIRECTEMENT sur la connexion, sans repasser
+  // par toute la landing ; le pré-remplissage est consommé par AuthView.
+  const [mode, setMode] = useState<Mode>(() =>
+    useAppStore.getState().loginPrefill ? "login" : "landing",
+  );
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   // Prix RÉELS des plans actifs, chargés depuis l'API publique — en cas d'échec,
   // affichage « Tarifs sur demande » : aucune valeur inventée, aucun prix en dur.

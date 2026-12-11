@@ -6,7 +6,7 @@
  * interactif) utilise volontairement un micro-label de 10,5 px hors échelle.
  */
 
-import { useEffect, useCallback, useRef } from "react";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { useAppStore, type ViewId, type AdminTab } from "@/store/app";
 import { useI18n } from "@/lib/i18n";
 import { OverviewView } from "@/components/views/overview-view";
@@ -26,10 +26,10 @@ import { CommandPalette } from "@/components/app/command-palette";
 import { OnboardingWizard } from "@/components/onboarding-wizard";
 import { NotificationsMenu } from "@/components/app/notifications-menu";
 import { ProfileDialog } from "@/components/app/profile-dialog";
-import { EmailVerifyBanner } from "@/components/app/email-verify-banner";
 import { HesydMark } from "@/components/app/hesyd-mark";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ThemeToggle } from "@/components/app/theme-toggle";
 import { refreshCredits } from "@/store/app";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +37,7 @@ import {
   LayoutDashboard, FolderKanban, MessagesSquare, FileStack, Inbox, Sparkles,
   FileOutput, CalendarClock, Stamp, UploadCloud, Users, Blocks, BadgeEuro,
   ScrollText, Settings2, LogOut, FileText, ShieldCheck, Building2, BrainCircuit, Wallet,
+  Menu, MoreHorizontal,
 } from "lucide-react";
 
 type NavItem = { id: ViewId; key: string; icon: React.ComponentType<{ className?: string }>; tab?: AdminTab };
@@ -64,6 +65,15 @@ const ADMIN_NAV: NavItem[] = [
   { id: "admin", key: "admin.audit", icon: ScrollText, tab: "logs" },
   { id: "admin", key: "admin.security", icon: BrainCircuit, tab: "security" },
   { id: "admin", key: "admin.settings", icon: Settings2, tab: "settings" },
+];
+
+/** Destinations essentielles de la barre inférieure mobile (mission UX §5.2) :
+ *  quatre vues du quotidien + « Plus » qui ouvre le panneau complet. */
+const MOBILE_BAR: NavItem[] = [
+  { id: "overview", key: "nav.bar.overview", icon: LayoutDashboard },
+  { id: "files", key: "nav.bar.files", icon: FileStack },
+  { id: "inbox", key: "nav.bar.inbox", icon: Inbox },
+  { id: "assistant", key: "nav.bar.assistant", icon: Sparkles },
 ];
 
 /**
@@ -120,6 +130,9 @@ export function AppShell() {
   const { t } = useI18n();
 
   const onboardingDismissedRef = useRef(false);
+  // Panneau de navigation mobile (mission UX §5.1) — Sheet latéral réel :
+  // clic extérieur, Échap et piège de focus gérés par Radix Dialog.
+  const [menuOpen, setMenuOpen] = useState(false);
   const checkOnboarding = useCallback(async () => {
     // L'assistant de démarrage n'ouvre que pour les rôles capables de réaliser
     // les étapes (audit UI P2 — un LECTEUR voyait 4 étapes vouées au 403).
@@ -317,9 +330,17 @@ export function AppShell() {
               95 % + blur rendait le header irrégulier au scroll). */}
           <header className="sticky top-0 z-30 bg-background border-b">
             <div className="flex items-center gap-3 px-4 md:px-8 h-14">
-              <div className="md:hidden">
-                <HesydMark className="h-7 w-7" />
-              </div>
+              {/* Menu mobile (mission UX §5.1) — ouvre le panneau latéral complet. */}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="md:hidden h-11 w-11 min-h-11 -ml-2"
+                onClick={() => setMenuOpen(true)}
+                aria-label={t("nav.menu")}
+                aria-expanded={menuOpen}
+              >
+                <Menu className="h-5 w-5" aria-hidden="true" />
+              </Button>
               <div className="flex items-center gap-2 min-w-0">
                 {(espaceActif === "operator" || espaceActif === "platform") && (
                   <Badge variant="outline" className="hidden sm:inline-flex font-normal text-[10.5px] uppercase tracking-[0.08em] shrink-0">
@@ -364,82 +385,13 @@ export function AppShell() {
                     </span>
                   )}
                 </button>
-                {/* Déconnexion accessible sur mobile — la barre latérale est absente sur petit écran */}
-                <Button variant="ghost" size="icon" className="h-8 w-8 md:hidden" onClick={logout} aria-label={t("common.logout")} title={t("common.logout")}>
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
-                </Button>
               </div>
             </div>
           </header>
 
-          {/* Bannière e-mail non vérifié — discrète, action réelle */}
-          <EmailVerifyBanner />
-
-          {/* Navigation mobile — commutateur d'espaces, crédits, puis sections */}
-          <div className="md:hidden border-b">
-            <div className="px-3 pt-2 pb-1">
-              <div
-                role="group"
-                aria-label={t("space.switcher")}
-                className="grid grid-cols-2 gap-0 rounded-md border border-bordure bg-papier-creuse p-0.5"
-              >
-                <button
-                  aria-pressed={espaceActif === "documents"}
-                  onClick={() => setSpace("documents")}
-                  className={`flex items-center justify-center gap-1.5 rounded-[4px] px-2 py-2 text-meta font-medium ${espaceActif === "documents" ? "bg-card shadow-sm" : "text-muted-foreground"}`}
-                >
-                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t("space.documents")}
-                </button>
-                {canAdmin && (
-                  <button
-                    aria-pressed={espaceActif === "operator"}
-                    onClick={() => setSpace("operator")}
-                    className={`flex items-center justify-center gap-1.5 rounded-[4px] px-2 py-2 text-meta font-medium ${espaceActif === "operator" ? "bg-card shadow-sm" : "text-muted-foreground"}`}
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t("space.operator")}
-                  </button>
-                )}
-              </div>
-            </div>
-            {/* Crédits en mobile (audit UI) — jauge fine, mêmes attributs ARIA que la barre latérale */}
-            <div className="px-3 pb-2">
-              <BlocCredits fine />
-            </div>
-            {/* Sections : navigation à part entière (même convention aria-current que la barre latérale) */}
-            <nav aria-label={t("nav.sections")} className="px-3 py-2 flex gap-1 overflow-x-auto scroll-fin">
-              {isPlatformAdmin && (
-                <button
-                  aria-current={espaceActif === "platform" ? "page" : undefined}
-                  onClick={() => setView("platform")}
-                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 min-h-11 rounded-md text-[12.5px] ${
-                    espaceActif === "platform" ? "bg-secondary font-medium" : "text-muted-foreground"
-                  }`}
-                >
-                  <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t("nav.platform")}
-                </button>
-              )}
-              {NAV.map((item) => {
-                const actif = item.tab ? view === "admin" && adminTab === item.tab : view === item.id;
-                return (
-                  <button
-                    key={item.key}
-                    aria-current={actif ? "page" : undefined}
-                    onClick={() => (item.tab ? setAdminTab(item.tab!) : setView(item.id))}
-                    className={`shrink-0 px-3 py-1.5 min-h-11 rounded-md text-[12.5px] ${actif ? "bg-secondary font-medium" : "text-muted-foreground"}`}
-                  >
-                    {t(item.key)}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
           <main
             key={`${espaceActif}-${view}`}
-            className="vue-entree flex-1 px-4 md:px-8 py-6 w-full max-w-[1400px]"
+            className="vue-entree flex-1 px-4 md:px-8 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6 md:py-6 w-full max-w-[1400px]"
           >
             {espaceActif === "documents" && (
               <>
@@ -469,6 +421,197 @@ export function AppShell() {
           </footer>
         </div>
       </div>
+
+
+      {/* ————— Navigation mobile (mission UX §5) ————— */}
+
+      {/* Barre inférieure : quatre destinations essentielles + « Plus ».
+          Cible tactile 44 px minimum, safe-area iOS respectée, aucun doublon
+          d'actions avec le panneau (le panneau porte le reste des sections). */}
+      <nav
+        aria-label={t("nav.mainNav")}
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-background border-t"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        <ul className="grid grid-cols-5">
+          {MOBILE_BAR.map((item) => {
+            const actif = espaceActif === "documents" && view === item.id;
+            return (
+              <li key={item.key} className="flex">
+                <button
+                  onClick={() => setView(item.id)}
+                  aria-current={actif ? "page" : undefined}
+                  className={`flex-1 flex flex-col items-center justify-center gap-1 min-h-14 py-1.5 text-meta ${
+                    actif ? "text-foreground font-medium" : "text-muted-foreground"
+                  }`}
+                >
+                  <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                  <span className="truncate max-w-full px-1">{t(item.key)}</span>
+                  {actif && <span className="h-1 w-1 rounded-full bg-cachet" aria-hidden="true" />}
+                </button>
+              </li>
+            );
+          })}
+          <li className="flex">
+            <button
+              onClick={() => setMenuOpen(true)}
+              aria-expanded={menuOpen}
+              aria-haspopup="dialog"
+              className="flex-1 flex flex-col items-center justify-center gap-1 min-h-14 py-1.5 text-meta text-muted-foreground"
+            >
+              <MoreHorizontal className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+              <span className="truncate max-w-full px-1">{t("nav.more")}</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+
+      {/* Panneau latéral mobile — remplace l'empilement d'en-têtes : espaces,
+          crédits, sections complètes, profil et déconnexion. Sheet Radix :
+          clic extérieur, Échap, piège de focus et verrou de défilement natifs. */}
+      <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+        <SheetContent side="left" className="w-[17.5rem] max-w-[85vw] p-0 gap-0 overflow-y-auto">
+          <SheetHeader className="px-5 pt-5 pb-3 text-left">
+            <SheetTitle className="flex items-center gap-2.5">
+              <HesydMark className="h-8 w-8" />
+              <span className="font-display text-[15px] leading-tight font-semibold">HESYD ONE</span>
+            </SheetTitle>
+            <p className="text-[11px] text-muted-foreground tnum truncate">{session?.organization.name}</p>
+          </SheetHeader>
+          <Separator />
+
+          {/* Commutateur d'espaces (même groupe exclusif que la barre latérale) */}
+          <div className="px-5 py-4">
+            <div
+              role="group"
+              aria-label={t("space.switcher")}
+              className="grid grid-cols-2 gap-0 rounded-md border border-bordure bg-papier-creuse p-0.5"
+            >
+              <button
+                aria-pressed={espaceActif === "documents"}
+                onClick={() => setSpace("documents")}
+                className={`flex items-center justify-center gap-1.5 rounded-[4px] px-2 py-2 text-meta font-medium transition-colors ${
+                  espaceActif === "documents" ? "bg-card shadow-sm" : "text-muted-foreground"
+                }`}
+              >
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("space.documents")}
+              </button>
+              {canAdmin && (
+                <button
+                  aria-pressed={espaceActif === "operator"}
+                  onClick={() => setSpace("operator")}
+                  className={`flex items-center justify-center gap-1.5 rounded-[4px] px-2 py-2 text-meta font-medium transition-colors ${
+                    espaceActif === "operator" ? "bg-card shadow-sm" : "text-muted-foreground"
+                  }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("space.operator")}
+                </button>
+              )}
+            </div>
+            {isPlatformAdmin && (
+              <button
+                onClick={() => setView("platform")}
+                aria-current={espaceActif === "platform" ? "page" : undefined}
+                className={`mt-2.5 w-full flex items-center gap-2.5 rounded-md px-2.5 py-2.5 min-h-11 text-[13.5px] transition-colors ${
+                  espaceActif === "platform"
+                    ? "bg-secondary text-foreground font-medium"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                }`}
+              >
+                <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t("nav.platform")}</span>
+                {espaceActif === "platform" && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-cachet" aria-hidden="true" />}
+              </button>
+            )}
+          </div>
+          <Separator />
+
+          {/* Crédits réels du plan (même bloc que la barre latérale) */}
+          <div className="px-5 pt-4 pb-3">
+            <BlocCredits />
+          </div>
+          <Separator />
+
+          {/* Sections complètes — mêmes conventions aria-current que la barre latérale */}
+          <nav aria-label={t("nav.sections")} className="py-2">
+            <ul>
+              {NAV.map((item) => {
+                const actif = item.tab
+                  ? view === "admin" && adminTab === item.tab
+                  : espaceActif === "documents" && view === item.id;
+                return (
+                  <li key={item.key}>
+                    <button
+                      onClick={() => {
+                        if (item.tab) setAdminTab(item.tab!);
+                        else setView(item.id);
+                        setMenuOpen(false);
+                      }}
+                      aria-current={actif ? "page" : undefined}
+                      className={`w-full flex items-center gap-2.5 px-5 py-2.5 min-h-11 text-[13.5px] transition-colors ${
+                        actif ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                      }`}
+                    >
+                      <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{t(item.key)}</span>
+                      {actif && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-cachet" aria-hidden="true" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+          <Separator />
+
+          {/* Profil + déconnexion (zone basse du panneau) */}
+          <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setProfileOpen(true);
+                }}
+                className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 -mx-1 text-left hover:bg-secondary/60 transition-colors min-h-11"
+                aria-label={t("profile.open")}
+                title={t("profile.open")}
+              >
+                {session?.user.avatarUrl ? (
+                  <img
+                    src={session.user.avatarUrl}
+                    alt=""
+                    className="h-6 w-6 rounded-full border border-bordure object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-bordure bg-papier-leve font-display text-[10px] uppercase"
+                  >
+                    {(session?.user.name ?? "?").slice(0, 1)}
+                  </span>
+                )}
+                <span className="text-[12px] text-muted-foreground truncate">{session?.user.name}</span>
+              </button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-11 w-11 min-h-11"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void logout();
+                }}
+                aria-label={t("common.logout")}
+                title={t("common.logout")}
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <CommandPalette />
       <OnboardingWizard

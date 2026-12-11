@@ -52,8 +52,11 @@ export default function Page() {
     return (
       <TokenFlowView
         flow={authFlow}
-        onDone={() => {
+        onDone={(email) => {
           setAuthFlow(null);
+          // Fin du flux de vérification : l'adresse vient d'être prouvée —
+          // aucune session n'a été posée, l'écran de connexion est pré-rempli.
+          if (email) useAppStore.getState().setLoginPrefill(email);
           void refreshSession();
         }}
       />

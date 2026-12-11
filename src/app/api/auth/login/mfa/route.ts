@@ -31,6 +31,10 @@ export async function POST(req: Request) {
     if (!userId) throw new Error("etape_mfa_expiree");
     const user = await db.user.findUnique({ where: { id: userId } });
     if (!user || user.email.toLowerCase() !== email || !user.mfaSecret) throw new Error("etape_mfa_invalide");
+    // Mission auth (2026-12) : défense en profondeur — l'étape 1 verrouille déjà
+    // les comptes non vérifiés avant l'émission du jeton MFA ; ce contrôle
+    // couvre tout jeton émis avant le déploiement de la politique.
+    if (!user.emailVerifiedAt) throw new Error("email_non_verifie");
 
     const secret = resolveSecret(user.mfaSecret);
     const step = verifyTotpStep(secret, body.data.code);

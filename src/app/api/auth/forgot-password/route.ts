@@ -5,7 +5,8 @@ import { issueAuthToken } from "@/lib/auth-tokens";
 import { sha256Hex } from "@/lib/auth";
 import { clientIp, consumeRateLimitWindow } from "@/lib/rate-limit";
 import { appOriginFromRequest } from "@/lib/oauth-google";
-import { resendConfigured, sendEmail, systemEmailHtml } from "@/lib/connectors/resend";
+import { resendConfigured, sendEmail } from "@/lib/connectors/resend";
+import { emailReinitialisation } from "@/lib/emails";
 import { logAudit } from "@/lib/audit";
 
 const schema = z.object({ email: z.string().email() });
@@ -57,15 +58,9 @@ export async function POST(req: Request) {
     if (resendConfigured()) {
       // Envoi réel via Resend : le lien n'est jamais révélé dans la réponse.
       const link = `${origin}/reinitialisation?token=${token}`;
-      const sent = await sendEmail({
-        to: email,
-        subject: "Réinitialisation de votre mot de passe — HESYD ONE",
-        html: systemEmailHtml(
-          "Réinitialisation du mot de passe",
-          `<p>Vous avez demandé la réinitialisation du mot de passe associé à l'adresse ${email}.</p><p>Ce lien est valable 1 heure et à usage unique. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail — votre mot de passe actuel reste inchangé.</p>`,
-          { label: "Choisir un nouveau mot de passe", url: link }
-        ),
-      });
+      // Mission auth (2026-12) : e-mail dans la langue du compte (fr/en).
+      const contenu = emailReinitialisation(user.locale === "en" ? "en" : "fr", email, link);
+      const sent = await sendEmail({ to: email, ...contenu });
       if (sent.sent) return generic;
       if (process.env.NODE_ENV === "production") throw new Error("envoi_email_echoue");
     }
