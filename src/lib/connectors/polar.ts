@@ -151,6 +151,13 @@ export async function applySubscriptionEvent(event: PolarWebhookEvent): Promise<
     case "subscription.resumed": {
       // resumed : officiellement « Fired when a paused subscription resumes. A new
       // billing period starts and the customer is charged » (docs Polar, events).
+      // D36 (audit §21) — crédit du plan octroyé dès l'activation : Polar n'émet
+      // `subscription.cycled` qu'au cycle SUIVANT ; sans cet octroi, un client
+      // payant passait tout son premier mois sans l'allocation de son offre
+      // (0 crédit ajouté à l'activation, l'ancien code retournait
+      // creditsGranted: 0). L'idempotence par livraison est portée par le claim
+      // processed:false→true du webhook (un rejeu identique n'octroie pas deux fois).
+      const activationCredits = plan?.monthlyCredits ?? 0;
       await db.$transaction(async (tx) => {
         await tx.subscription.update({
           where: { organizationId },
@@ -166,7 +173,11 @@ export async function applySubscriptionEvent(event: PolarWebhookEvent): Promise<
         });
         await tx.organization.update({ where: { id: organizationId }, data: { status: "ACTIF", purgeScheduledAt: null } });
       });
-      return { organizationId, creditsGranted: 0 };
+      if (activationCredits > 0) {
+        const { grantCredits } = await import("@/lib/quota");
+        await grantCredits(organizationId, activationCredits, "ACTIVATION", `Crédits d'activation (${plan?.name ?? productCode ?? "offre"})`);
+      }
+      return { organizationId, creditsGranted: activationCredits };
     }
     case "subscription.cycled": {
       // Docs officiels : « Fired when a subscription enters a new billing period, before
@@ -231,7 +242,8 @@ export async function applySubscriptionEvent(event: PolarWebhookEvent): Promise<
       return { organizationId, creditsGranted: 0 };
     }
     default:
-      // Événement connu mais sans transition métier (order.created par ex.) — traité ailleurs.
+      // Événements connus sans transition métier ici (order.created, refunds,
+      // etc.) — la facturation d'ordre est gérée côté route webhook (D36).
       return { organizationId, creditsGranted: -1 };
   }
 }

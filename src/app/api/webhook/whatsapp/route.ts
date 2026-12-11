@@ -233,7 +233,9 @@ export async function POST(req: Request) {
         );
         // audio vocal : transcription traitée comme instruction pour l'agent
         if (isAudio(media.mimeType)) {
-          const transcript = await transcribeAudioBuffer(media.buffer);
+          // MIME réel transmis au contrat fournisseur IA (Azure Whisper en
+          // production — directive FOUNDRY, aucun repli Z.AI en production).
+          const transcript = await transcribeAudioBuffer(media.buffer, media.mimeType);
           if (transcript) {
             await logStep({ organizationId, step: "TRANSCRIPTION", result: "OK", details: "message vocal transcrit" });
             await runAgentFromWhatsApp(organizationId, organization.slug, transcript, msg.from, pairing, organization.autonomyLevel);

@@ -76,6 +76,73 @@ export async function POST(req: Request) {
   }
 
   try {
+    // D36 (audit §21) — `order.created` : évènement de PAIEMENT EFFECTIF (docs
+    // Polar : « a new order is successfully paid »). C'est ici et seulement ici
+    // qu'une facture PAYEE est émise (montant réel de l'ordre) — l'ancien code
+    // fabriquait la facture sur `subscription.cycled`, qui arrive AVANT l'ordre
+    // et QUE le paiement réussisse ou échoue : preuve de paiement fausse par
+    // construction (audit P3-14). Le paiement INITIAL (premier cycle) est
+    // désormais facturé lui aussi — avant, seule la première ÉCHÉANCE l'était.
+    if (event.type === "order.created") {
+      const data = event.data as {
+        amount?: number;
+        currency?: string;
+        status?: string;
+        product_id?: string;
+        subscription_id?: string;
+        metadata?: Record<string, string>;
+        external_id?: string;
+      };
+      const orderOrgId =
+        data.metadata?.organizationId ??
+        (typeof data.external_id === "string" ? data.external_id : null) ??
+        (data.subscription_id ? (await db.subscription.findFirst({ where: { providerSubscriptionId: data.subscription_id }, select: { organizationId: true } }))?.organizationId ?? null : null);
+      if (orderOrgId) {
+        const paid = typeof data.status === "string" ? data.status === "paid" : true;
+        if (paid && typeof data.amount === "number") {
+          const count = await db.invoice.count({ where: { organizationId: orderOrgId } });
+          const year = new Date().getFullYear();
+          try {
+            const invoice = await db.invoice.create({
+              data: {
+                organizationId: orderOrgId,
+                number: `FAC-${year}-${String(count + 1).padStart(4, "0")}`,
+                kind: "ABONNEMENT",
+                label: `Paiement confirmé — commande Polar ${event.data.id ?? ""}`.slice(0, 200),
+                periodStart: new Date(),
+                periodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000),
+                amountCents: data.amount,
+                currency: (data.currency ?? "eur").toUpperCase(),
+                status: "PAYEE",
+              },
+            });
+            await logAudit({
+              organizationId: orderOrgId,
+              action: "FACTURE_EMISE_PAIEMENT",
+              entityType: "Invoice",
+              entityId: invoice.id,
+              after: { number: invoice.number, amountCents: data.amount, devise: invoice.currency },
+            });
+            await notify({
+              organizationId: orderOrgId,
+              type: "SYSTEME",
+              title: "Paiement confirmé",
+              message: `Votre paiement de ${(data.amount / 100).toFixed(2)} ${(data.currency ?? "EUR").toUpperCase()} a été confirmé : la facture ${invoice.number} est disponible dans votre espace.`,
+            });
+          } catch (e) {
+            // Unicité (org, number) en concurrence : la facture existe déjà —
+            // honnête, journalisé, la livraison event reste traitée (pas de rejeu
+            // infini Polar pour un doublon de numérotation).
+            console.warn("[polar-webhook] facture non créée (numéro déjà pris ?)", e instanceof Error ? e.message : e);
+          }
+        } else if (!paid) {
+          console.warn("[polar-webhook] order.created non payé — aucune facture fabriquée");
+        }
+        await db.subscriptionEvent.update({ where: { id: row.id }, data: { organizationId: orderOrgId } }).catch(() => undefined);
+      }
+      return NextResponse.json({ received: true });
+    }
+
     const result = await applySubscriptionEvent(event);
 
     if (result && result.organizationId) {
@@ -162,31 +229,11 @@ export async function POST(req: Request) {
         }
       }
 
-      // Facture d'abonnement réelle (traçabilité CDC §9) — créée UNIQUEMENT si
-      // le montant réel figure dans le payload Polar : une facture à 0 €
-      // marquée « PAYEE » serait une fausse preuve de paiement (audit P3-14).
-      if (event.type === "subscription.cycled" && result.creditsGranted > 0) {
-        const data = event.data as { amount?: number; currency?: string };
-        if (typeof data.amount === "number") {
-          const count = await db.invoice.count({ where: { organizationId: result.organizationId } });
-          const year = new Date().getFullYear();
-          await db.invoice.create({
-            data: {
-              organizationId: result.organizationId,
-              number: `FAC-${year}-${String(count + 1).padStart(4, "0")}`,
-              kind: "ABONNEMENT",
-              label: `Abonnement — cycle ${new Date().toISOString().slice(0, 10)}`,
-              periodStart: new Date(),
-              periodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000),
-              amountCents: data.amount,
-              currency: (data.currency ?? "eur").toUpperCase(),
-              status: "PAYEE",
-            },
-          });
-        } else {
-          console.warn("[polar-webhook] montant absent du payload subscription.cycled — aucune facture fabriquée (le montant réel viendra de l'ordre Polar)");
-        }
-      }
+      // Facturation — D36 (audit §21) : les factures PAYEE viennent désormais
+      // UNIQUEMENT de `order.created` (paiement effectif, montant réel). Sur
+      // `subscription.cycled` — qui précède l'ordre et dont le paiement peut
+      // échouer — AUCUNE facture n'est fabriquée : l'ancienne facture « PAYEE »
+      // à cet instant était une fausse preuve de paiement potentielle.
     }
     return NextResponse.json({ received: true });
   } catch (e) {

@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { notify } from "@/lib/audit";
+import { notify, logAudit } from "@/lib/audit";
 
 /**
  * Mesure d'usage et crédits — tout est réel (CDC §9.5) :
@@ -18,6 +18,18 @@ export const CREDIT_COST: Record<UsageNature, number> = {
   OCR: 2,
 };
 
+/**
+ * Verrou d'org sur le registre de crédits (D36, audit §21) : toutes les
+ * écritures de crédits d'une même organisation passent par un verrou
+ * consultatif PostgreSQL pris DANS la transaction — la séquence
+ * « agréger puis insérer » devient atomique vis-à-vis des concurrents,
+ * un solde ne peut plus partir au négatif (ReadCommitted seul ne suffit pas).
+ * hashtext(orgId) : clé stable par organisation, libérée en fin de transaction.
+ */
+async function verrouOrg(tx: { $executeRaw: (sql: TemplateStringsArray, ...values: unknown[]) => Promise<number> }, organizationId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+}
+
 export async function creditBalance(organizationId: string): Promise<number> {
   const agg = await db.creditLedger.aggregate({
     where: { organizationId },
@@ -28,6 +40,7 @@ export async function creditBalance(organizationId: string): Promise<number> {
 
 export async function grantCredits(organizationId: string, amount: number, reason: string, detail?: string, expiresAt?: Date): Promise<number> {
   return db.$transaction(async (tx) => {
+    await verrouOrg(tx, organizationId);
     const agg = await tx.creditLedger.aggregate({ where: { organizationId }, _sum: { delta: true } });
     const balance = (agg._sum.delta ?? 0) + amount;
     await tx.creditLedger.create({
@@ -39,6 +52,7 @@ export async function grantCredits(organizationId: string, amount: number, reaso
 
 export async function consumeCredits(organizationId: string, amount: number, reason: string, detail?: string): Promise<boolean> {
   return db.$transaction(async (tx) => {
+    await verrouOrg(tx, organizationId);
     const agg = await tx.creditLedger.aggregate({ where: { organizationId }, _sum: { delta: true } });
     const balance = agg._sum.delta ?? 0;
     if (balance < amount) return false;
@@ -46,6 +60,21 @@ export async function consumeCredits(organizationId: string, amount: number, rea
       data: { organizationId, delta: -amount, reason, detail, balanceAfter: balance - amount },
     });
     return true;
+  });
+}
+
+/**
+ * Trace honnête d'une opération livrée mais non déduite (solde passé sous le
+ * coût entre la porte d'entrée et la consommation) : le registre d'usage
+ * (usage_metering) et le grand livre peuvent alors diverger — la divergence
+ * est JOURNALISÉE au lieu d'être silencieuse (D36, audit §21).
+ */
+export async function reportUnbilled(organizationId: string, reason: string, detail?: string): Promise<void> {
+  await logAudit({
+    organizationId,
+    action: "CREDIT_NON_DEDUIT",
+    entityType: "CreditLedger",
+    after: { reason, detail: detail ?? null, constate: new Date().toISOString() },
   });
 }
 

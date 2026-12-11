@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { handle, readJson } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
+import { validateCron } from "@/lib/scheduler";
 
 const createSchema = z.object({
   name: z.string().min(2).max(80),
@@ -37,9 +38,12 @@ export async function POST(req: Request) {
     const count = await db.automation.count({ where: { organizationId: auth.organization.id, status: "ACTIVE" } });
     if (plan && count >= plan.maxAutomations) throw new Error("limite_automatisations_atteinte");
 
-    // validation cron réelle (5 champs) + intervalle minimal de l'offre (Plan.minIntervalMinutes — appliqué, audit données)
+    // validation cron STRUCTURELLE réelle (5 champs, bornes par champ — D36 :
+    // « 99 9 * * 1 » passait l'ancien regex puis ne matchait jamais aucune
+    // minute, règle muette à vie) + intervalle minimal de l'offre
+    // (Plan.minIntervalMinutes — appliqué, audit données).
     const fields = body.data.cronExpr.trim().split(/\s+/);
-    if (fields.length !== 5 || fields.some((f) => !/^(\*|\d+(?:-\d+)?(?:\/\d+)?|\*\/\d+)$/.test(f))) {
+    if (fields.length !== 5 || !validateCron(body.data.cronExpr.trim())) {
       throw new Error("expression_cron_invalide");
     }
     if (plan) {
@@ -76,6 +80,15 @@ export async function PATCH(req: Request) {
     if (!body.success) throw new Error("donnees_incompletes");
     const automation = await db.automation.findFirst({ where: { id: body.data.id, organizationId: auth.organization.id } });
     if (!automation) throw new Error("automatisation_introuvable");
+    // D36 (audit §21) — le plafond d'offre est VÉRIFIÉ AUSSI À LA RÉACTIVATION :
+    // avant, seules la création comptait les règles ACTIVES — remplir le plafond,
+    // mettre en pause, recréer, puis tout réactiver dépassait le plafond d'offre
+    // sans contrôle (règles illimitées sur un plan plafonné).
+    if (body.data.status === "ACTIVE" && automation.status !== "ACTIVE") {
+      const plan = await db.plan.findUnique({ where: { code: (await db.subscription.findUnique({ where: { organizationId: auth.organization.id } }))?.planCode ?? "TRIAL" } });
+      const count = await db.automation.count({ where: { organizationId: auth.organization.id, status: "ACTIVE" } });
+      if (plan && count >= plan.maxAutomations) throw new Error("limite_automatisations_atteinte");
+    }
     const updated = await db.automation.update({ where: { id: automation.id }, data: { status: body.data.status } });
     await logAudit({ organizationId: auth.organization.id, userId: auth.user.id, action: body.data.status === "ACTIVE" ? "AUTOMATISATION_ACTIVEE" : "AUTOMATISATION_SUSPENDUE", entityType: "Automation", entityId: automation.id });
     return { automation: updated };

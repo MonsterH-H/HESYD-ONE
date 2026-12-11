@@ -1,6 +1,6 @@
-import ZAI from "z-ai-web-dev-sdk";
 import { isImage, isAudio } from "@/lib/helpers";
 import { docAiConfigured, processDocument } from "@/lib/connectors/document-ai";
+import { transcribeAudio } from "@/lib/ai/provider";
 
 /**
  * Extraction de texte RÉELLE par type de fichier :
@@ -14,7 +14,9 @@ import { docAiConfigured, processDocument } from "@/lib/connectors/document-ai";
  * - XLSX : exceljs (lecture réelle des feuilles) ;
  * - CSV : papaparse ;
  * - images/scans : OCR Google Document AI (imposé, unique moteur) ;
- * - audio : transcription réelle via ASR ;
+ * - audio : transcription réelle via le contrat fournisseur IA (Azure AI
+ *   Foundry/Whisper en production — directive commanditaire ; repli sandbox
+ *   explicite sinon) ;
  * - texte : direct.
  */
 
@@ -40,7 +42,7 @@ export async function parseDocument(mime: string, filename: string, data: Buffer
   if (mime === "text/plain" || mime === "text/markdown" || mime === "application/json")
     return { kind: "TEXTE", text: data.toString("utf8"), pages: [{ num: 1, text: data.toString("utf8") }] };
   if (isImage(mime)) return parseImageOcr(mime, data);
-  if (isAudio(mime)) return parseAudio(data);
+  if (isAudio(mime)) return parseAudio(mime, data);
   throw new Error(`format_non_pris_en_charge:${mime}:${filename}`);
 }
 
@@ -133,17 +135,14 @@ async function parseImageOcr(mime: string, data: Buffer): Promise<ParsedDocument
   return ocrWithDocumentAi(data, mime, "IMAGE_OCR", []);
 }
 
-/** Transcription réelle des messages vocaux (traités comme instruction ou document). */
-async function parseAudio(data: Buffer): Promise<ParsedDocument> {
-  const zai = await ZAI.create();
-  const res = await zai.audio.asr.create({ file_base64: data.toString("base64") });
-  const text = res.text?.trim() ?? "";
+/** Transcription réelle des messages vocaux (traités comme instruction ou document) — contrat fournisseur IA unique. */
+async function parseAudio(mime: string, data: Buffer): Promise<ParsedDocument> {
+  const text = await transcribeAudio(data, mime);
   if (!text) throw new Error("transcription_vide");
   return { kind: "AUDIO_TRANSCRIT", text, pages: [{ num: 1, text }] };
 }
 
-export async function transcribeAudioBuffer(data: Buffer): Promise<string> {
-  const zai = await ZAI.create();
-  const res = await zai.audio.asr.create({ file_base64: data.toString("base64") });
-  return res.text?.trim() ?? "";
+/** Point d'entrée transcription (routes API) — MIME réel requis (format Whisper honnête). */
+export async function transcribeAudioBuffer(data: Buffer, mime: string): Promise<string> {
+  return transcribeAudio(data, mime);
 }

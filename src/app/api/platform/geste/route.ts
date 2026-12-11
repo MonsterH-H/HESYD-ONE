@@ -61,7 +61,12 @@ export async function POST(req: Request) {
       after.planCode = plan.code;
       await notify({ organizationId: org.id, userId: ownerId, type: "SYSTEME", title: "Plan modifié", message: `Votre organisation est désormais sur le plan ${plan.name}${body.data.motif ? ` (${body.data.motif})` : ""}.` });
     } else if (action === "SUSPENDRE") {
-      await db.organization.update({ where: { id: org.id }, data: { status: "SUSPENDU" } });
+      // D36 (audit §21) — purgeScheduledAt est EFFACÉ : une suspension n'est pas
+      // une résiliation. Avant, une org ayant déjà une purge programmée (essai
+      // expiré puis résiliation annulée, etc.) et simplement suspendue par un
+      // opérateur voyait ses registres documentaires purgés à l'échéance restée
+      // en base (le cycle de vie purge les statuts SUSPENDU à purgeScheduledAt).
+      await db.organization.update({ where: { id: org.id }, data: { status: "SUSPENDU", purgeScheduledAt: null } });
       await db.subscription.updateMany({ where: { organizationId: org.id }, data: { status: "SUSPENDU" } });
       after.status = "SUSPENDU";
       await notify({ organizationId: org.id, userId: ownerId, type: "SYSTEME", title: "Organisation suspendue", message: `Votre organisation a été suspendue par l'exploitant de la plateforme${body.data.motif ? ` : ${body.data.motif}` : ""}.` });

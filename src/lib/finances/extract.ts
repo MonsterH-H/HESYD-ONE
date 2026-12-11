@@ -49,8 +49,17 @@ function normalizeOperation(raw: Record<string, unknown>): { label: string; amou
   const amountRaw = pick("amountCents", "montantCentimes", "montant_centimes", "montant");
   if (typeof labelRaw !== "string" || !labelRaw.trim()) return null;
   if (typeof amountRaw !== "number" || !Number.isFinite(amountRaw)) return null;
-  // montant saisi en unités principales (ex. 899.90) → conversion en centimes ; entier positif → déjà en centimes
-  const amountCents = Number.isInteger(amountRaw) && amountRaw >= 1 ? amountRaw : Math.round(amountRaw * 100);
+  // D36 (audit §21) — l'unité est déduite de la CLÉ EFFECTIVEMENT REMPLIE, plus
+  // de l'entier-ness de la valeur : « montant: 500 » (euros entiers, cas réel
+  // des modèles) était interprété « déjà en centimes » → 5,00 € au registre
+  // (erreur ×100 silencieuse, parfois en statut EXTRAITE sans révision).
+  // amountCents/montantCentimes/montant_centimes → déjà centimes ; montant →
+  // toujours unités principales (×100).
+  const amountKey = ["amountCents", "montantCentimes", "montant_centimes"].find((k) => {
+    const v = raw[k];
+    return v !== undefined && v !== null && v !== "";
+  });
+  const amountCents = amountKey ? Math.round(amountRaw) : Math.round(amountRaw * 100);
   if (amountCents <= 0) return null;
   const currencyRaw = pick("currency", "devise");
   let currency: string | null = null;
