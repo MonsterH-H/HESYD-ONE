@@ -954,3 +954,17 @@ Note : les échecs 10–12 du run e2e étaient des sauts consécutifs (mode `ser
 ## §24 — Verrouillage progressif : écritures attendues (D39, 2026-12-11)
 
 Le run CI de la fusion e1b56e8 a exposé un défaut réel de concurrence : `registerFailure(email, ip)` était appelé SANS `await` dans `/api/auth/login` (3 sites) et `/api/auth/login/mfa` (2 sites) — l'écriture de l'échec était lancée en arrière-plan pendant que la réponse partait. À la tentative suivante, `lockRemaining` pouvait lire un compteur en retard d'une écriture : **le verrou progressif basculait un essei trop tard** (5 échecs comptés au 6e essai → 400 au lieu du 429 attendu) — sous-comptage des échecs sous charge, protection brute-force affaiblie. Corrigé : l'écriture est attendue avant de répondre (`await registerFailure`) — le compteur est exact à chaque tentative, sur toutes les plateformes. C'est ce qui rendait le scénario 07 occasionnellement instable en CI (runner rapide) : le défaut est désormais structurellement impossible.
+
+## §25 — Convention Azure du commanditaire (D40, 2026-12-11)
+
+Le commanditaire a fixé sa configuration de production réelle : `AZURE_ENDPOINT=https://ai-slide-generator-resource.services.ai.azure.com/openai/v1/chat/completions`, `AZURE_MODEL=gpt-5.3-codex`, `AZURE_AI_API_KEY` — la passerelle **v1 d'AI Foundry** (URL complète, modèle dans le CORPS de la requête), et non le chemin classique `openai/deployments/{deployment}`. Le provider unique (`ai/provider.ts`) lit désormais les DEUX conventions d'environnement :
+
+- **v1 (commanditaire)** : `AZURE_ENDPOINT` (URL complète des chat completions — l'origine seule est normalisée en `/openai/v1/chat/completions`), `AZURE_MODEL` dans le corps, clé en `api-key` **et** `Authorization: Bearer`, budget en `max_completion_tokens` (génération GPT-5+). ASR : `AZURE_ASR_MODEL` (ex. whisper) → `/openai/v1/audio/transcriptions` dérivé du même endpoint, modèle nommé dans le multipart.
+- **classique (conservée)** : `AZURE_AI_FOUNDRY_*` avec déploiement dans le chemin de l'URL, `max_tokens`, en-tête `api-key` seul.
+- **Robustesse honnête** : un 400 citant un paramètre refusé (`max_tokens`, `max_completion_tokens`, `temperature`, `response_format`) déclenche au plus deux ajustements du corps (direction déduite de la clé réellement présente) ; en cas d'échec persistant, l'erreur réelle est propagée — aucune réponse fabriquée.
+- **Sondes alignées** : la console plateforme (`azureConfigure`) importe la résolution du provider, la sonde E2E (`sonderChat`) reconnaît les deux conventions — l'état affiché ne peut plus diverger de la porte réellement appliquée par `chatComplete`.
+- **Tests** : `tests/ai-provider.test.ts` (9 tests) verrouille les deux conventions (URL exacte, en-têtes, corps), l'adaptation 400→relance unique, l'erreur réelle propagée quand aucun paramètre cité, les erreurs franches de production (`azure_foundry_non_configure_production`, `asr_azure_non_configure_production`) et l'ASR v1 (URL dérivée + multipart `model`). Docs alignées : `.env.example`, README, DEPLOIEMENT-VERCEL, e2e/README.
+
+### 25.1 Vérifications exécutées à la livraison
+
+`tsc --noEmit` : 0 erreur · ESLint : 0/0 · Vitest **53/53** · build de production : OK · Playwright **17/17** contre le build standalone (repli sandbox journalisé explicite dans les traces).

@@ -323,9 +323,20 @@ export default async function globalSetup() {
  * Sonde CHAT réelle, mêmes règles que src/lib/ai/provider.ts : Azure si
  * configuré (production), sinon tentative GLM via le SDK — en sandbox le SDK
  * répond, en CI publique sans identifiant il échoue honnêtement (false).
+ * Les DEUX conventions d'environnement sont reconnues, comme le provider :
+ * v1 du commanditaire (AZURE_ENDPOINT + AZURE_MODEL + AZURE_AI_API_KEY) ou
+ * classique (AZURE_AI_FOUNDRY_ENDPOINT + _API_KEY + _DEPLOYMENT).
  */
 async function sonderChat(): Promise<boolean> {
-  if (process.env.AZURE_AI_FOUNDRY_ENDPOINT && process.env.AZURE_AI_FOUNDRY_API_KEY && process.env.AZURE_AI_FOUNDRY_DEPLOYMENT) {
+  const azureV1 =
+    process.env.AZURE_ENDPOINT &&
+    process.env.AZURE_MODEL &&
+    (process.env.AZURE_AI_API_KEY || process.env.AZURE_AI_FOUNDRY_API_KEY);
+  const azureClassique =
+    process.env.AZURE_AI_FOUNDRY_ENDPOINT &&
+    process.env.AZURE_AI_FOUNDRY_API_KEY &&
+    process.env.AZURE_AI_FOUNDRY_DEPLOYMENT;
+  if (azureV1 || azureClassique) {
     return true;
   }
   try {

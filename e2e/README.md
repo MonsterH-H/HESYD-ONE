@@ -56,7 +56,7 @@ réinitialisées entre scénarios (`e2e/helpers.ts`) : la suite teste le
 
 ## Comportement IA dans la suite
 
-Sans `AZURE_AI_FOUNDRY_*` (CI, environnement vierge), la classification IA
+Sans configuration Azure (`AZURE_ENDPOINT`/`AZURE_MODEL`/`AZURE_AI_API_KEY` ou `AZURE_AI_FOUNDRY_*`) en CI, environnement vierge, la classification IA
 échoue **honnêtement** : le document est quand même archivé (catégorie
 `NON_CLASSES`) — la suite asserte les états réels et les preuves
 (`archivedPath`, `sha256`, journal `ARCHIVE:CONFIRME`), jamais un succès
