@@ -162,7 +162,7 @@ nécessité (P = production, D = dev, V = preview) :
 | `GOOGLE_REDIRECT_URI` | ○ | ○ | Google | callback Drive (optionnel : dérivé de `APP_URL`) |
 | `DRIVE_ENCRYPTION_KEY` (64 hex) | ○ | ○ | vous | chiffrement jetons + TOTP |
 | `GOOGLE_DOC_AI_*` | ○ | ○ | Google | OCR unique moteur |
-| `AZURE_AI_FOUNDRY_*` | ○ | ○ | Azure | IA production (repli GLM sinon) |
+| `AZURE_ENDPOINT`/`AZURE_MODEL`/`AZURE_AI_API_KEY` (v1) ou `AZURE_AI_FOUNDRY_*` | ○ | ○ | Azure | IA production (repli GLM interdit en prod — sandbox uniquement) |
 | `WHATSAPP_*` (4) | ○ | ○ | Meta | collecte |
 | `POLAR_*` (5) | ○ | ○ | Polar | abonnements |
 | `RESEND_API_KEY` / `RESEND_FROM` | ○ | ○ | Resend | e-mails |

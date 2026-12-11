@@ -95,7 +95,7 @@ Copier `.env.example` vers `.env` puis compléter. Chaque intégration déclare 
 | `WHATSAPP_TOKEN` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` | Meta WhatsApp Cloud API |
 | `POLAR_ACCESS_TOKEN` / `POLAR_WEBHOOK_SECRET` (+ `POLAR_PRODUCT_ID_STANDARD`, `POLAR_PRODUCT_ID_ENTREPRISE`) | Facturation et abonnements Polar (page hébergée, jamais de carte) |
 | `RESEND_API_KEY` / `RESEND_FROM` | E-mails transactionnels (vérification, invitations, réinitialisation, rappels) |
-| `AZURE_AI_FOUNDRY_ENDPOINT` / `AZURE_AI_FOUNDRY_API_KEY` / `AZURE_AI_FOUNDRY_DEPLOYMENT` / `AZURE_AI_FOUNDRY_API_VERSION` | IA générale de production (classification, agent, extraction — texte uniquement) |
+| `AZURE_ENDPOINT` / `AZURE_MODEL` / `AZURE_AI_API_KEY` (convention v1 AI Foundry, ex. gpt-5.3-codex) — ou `AZURE_AI_FOUNDRY_ENDPOINT` / `AZURE_AI_FOUNDRY_API_KEY` / `AZURE_AI_FOUNDRY_DEPLOYMENT` (+ `AZURE_ASR_MODEL` / `AZURE_AI_FOUNDRY_ASR_DEPLOYMENT` pour la voix) | IA générale de production (classification, agent, extraction — texte uniquement) |
 | `N8N_BASE_URL` / `N8N_SHARED_SECRET` | Orchestration et reprise (contrat HMAC signé) |
 | `PLATFORM_ADMIN_EMAILS` | Exploitants de la console plateforme |
 | `HESYD_AGENT_DEBUG` | Journal de debug de l'agent (optionnel) |

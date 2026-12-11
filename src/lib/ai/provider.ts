@@ -1,11 +1,22 @@
 // Fournisseur de modèle IA — contrat unique pour tout le backend HESYD ONE.
 //
 // Décision d'architecture (A6 / mission finalisation, directive commanditaire
-// 2026-12 : « en production le module utilisé est FOUNDRY et non Z.AI ») :
-// - Fournisseur de production : Azure AI Foundry (Azure OpenAI inférence data plane).
-//   Contrat officiel vérifié (learn.microsoft.com, Azure OpenAI REST API reference) :
-//   POST {endpoint}/openai/deployments/{deployment}/chat/completions?api-version={YYYY-MM-DD}
-//   avec en-tête `api-key` (authentification par clé) ou Bearer Entra (non utilisé ici).
+// 2026-12 : « en production le module utilisé est FOUNDRY et non Z.AI » ;
+// convention d'environnement du commanditaire 2026-12-11) :
+// - Fournisseur de production : Azure AI Foundry. DEUX conventions d'env lues,
+//   au choix du commanditaire :
+//   1) « v1 » (AI Foundry, ressource *.services.ai.azure.com — convention du
+//      commanditaire) : AZURE_ENDPOINT = URL COMPLÈTE des chat completions
+//      (ex. https://<ressource>.services.ai.azure.com/openai/v1/chat/completions
+//      — l'origine seule est normalisée), AZURE_MODEL = nom de modèle (ex.
+//      gpt-5.3-codex) passé DANS LE CORPS, AZURE_AI_API_KEY = clé (en-têtes
+//      api-key ET Bearer). ASR optionnel : AZURE_ASR_MODEL (ex. whisper) →
+//      /openai/v1/audio/transcriptions.
+//   2) « classique » (Azure OpenAI, ressource *.openai.azure.com) :
+//      AZURE_AI_FOUNDRY_ENDPOINT (origine) + AZURE_AI_FOUNDRY_DEPLOYMENT (nom
+//      du DÉPLOIEMENT, pas du modèle) + AZURE_AI_FOUNDRY_API_KEY : POST
+//      {endpoint}/openai/deployments/{deployment}/chat/completions?api-version=…
+//      avec en-tête `api-key` (contrat learn.microsoft.com vérifié).
 // - Production = FOUNDRY UNIQUEMENT : sur Vercel (VERCEL=1), si Azure n'est pas
 //   configuré, l'erreur `azure_foundry_non_configure_production` est levée — le
 //   repli GLM/Z.AI n'est JAMAIS disponible en production (directive absolue).
@@ -14,9 +25,9 @@
 //   console serveur le fournisseur réellement utilisé ; le modèle réellement
 //   employé est persisté dans les tâches de l'agent (AgentTask.modelVersion).
 //   Jamais de substitution silencieuse présentée comme Azure.
-// - ASR (transcription audio) : même règle — déploiement Whisper Azure
-//   (AZURE_AI_FOUNDRY_ASR_DEPLOYMENT) en production ; repli Z.AI hors
-//   production uniquement.
+// - ASR (transcription audio) : même règle — Whisper Azure en production
+//   (v1 : AZURE_ASR_MODEL ; classique : AZURE_AI_FOUNDRY_ASR_DEPLOYMENT) ;
+//   repli Z.AI hors production uniquement.
 //
 // Aucune réponse n'est jamais fabriquée ici : en cas d'échec du fournisseur
 // disponible, l'erreur est levée et les statuts métier restent honnêtes
@@ -38,17 +49,82 @@ export type ChatResult = {
   usage?: { promptTokens?: number; completionTokens?: number };
 };
 
-export function azureFoundryConfigured(): boolean {
-  return Boolean(
-    process.env.AZURE_AI_FOUNDRY_ENDPOINT &&
-      process.env.AZURE_AI_FOUNDRY_API_KEY &&
-      process.env.AZURE_AI_FOUNDRY_DEPLOYMENT,
-  );
+/** Cible de chat résolue — null si Azure n'est pas configuré. */
+type AzureChatTarget = {
+  /** URL COMPLÈTE du chat completions (v1) ou du chemin deployments (classique). */
+  url: string;
+  /** v1 : nom de modèle du corps ; classique : nom du déploiement (dans l'URL). */
+  model: string;
+  apiKey: string;
+  /** Convention « v1 » (services.ai.azure.com) — API OpenAI-compatible. */
+  v1: boolean;
+};
+
+/** Cible ASR résolue — null si le Whisper Azure n'est pas configuré. */
+type AzureAsrTarget = { url: string; model: string; apiKey: string; v1: boolean };
+
+function resolveAzureChatTarget(): AzureChatTarget | null {
+  const apiKey = process.env.AZURE_AI_API_KEY || process.env.AZURE_AI_FOUNDRY_API_KEY;
+  if (!apiKey) return null;
+
+  // Convention « v1 » du commanditaire : AZURE_ENDPOINT = URL complète (ou
+  // origine seule, normalisée) des chat completions, AZURE_MODEL dans le corps.
+  const endpointV1 = process.env.AZURE_ENDPOINT;
+  const modelV1 = process.env.AZURE_MODEL;
+  if (endpointV1 && modelV1) {
+    const url = /\/chat\/completions\/?$/.test(endpointV1)
+      ? endpointV1
+      : `${endpointV1.replace(/\/+$/, "")}/openai/v1/chat/completions`;
+    return { url, model: modelV1, apiKey, v1: true };
+  }
+
+  // Convention « classique » : origine + DÉPLOIEMENT dans le chemin de l'URL.
+  const base = process.env.AZURE_AI_FOUNDRY_ENDPOINT;
+  const deployment = process.env.AZURE_AI_FOUNDRY_DEPLOYMENT;
+  if (base && deployment) {
+    const apiVersion = process.env.AZURE_AI_FOUNDRY_API_VERSION || "2024-10-21";
+    const url = `${base.replace(/\/+$/, "")}/openai/deployments/${encodeURIComponent(deployment)}/chat/completions?api-version=${encodeURIComponent(apiVersion)}`;
+    return { url, model: deployment, apiKey, v1: false };
+  }
+
+  return null;
 }
 
-/** Déploiement Whisper dédié à la transcription (ASR) — distinct du déploiement chat. */
+function resolveAzureAsrTarget(): AzureAsrTarget | null {
+  const apiKey = process.env.AZURE_AI_API_KEY || process.env.AZURE_AI_FOUNDRY_API_KEY;
+  if (!apiKey) return null;
+
+  // Convention « v1 » : URL audio/transcriptions DÉRIVÉE de AZURE_ENDPOINT,
+  // modèle Whisper nommé par AZURE_ASR_MODEL (distinct du modèle chat).
+  const endpointV1 = process.env.AZURE_ENDPOINT;
+  if (endpointV1) {
+    const model = process.env.AZURE_ASR_MODEL;
+    if (!model) return null;
+    const url = /\/chat\/completions\/?$/.test(endpointV1)
+      ? endpointV1.replace(/chat\/completions\/?$/, "audio/transcriptions")
+      : `${endpointV1.replace(/\/+$/, "")}/openai/v1/audio/transcriptions`;
+    return { url, model, apiKey, v1: true };
+  }
+
+  // Convention « classique » : déploiement Whisper DÉDIÉ dans le chemin.
+  const base = process.env.AZURE_AI_FOUNDRY_ENDPOINT;
+  const deployment = process.env.AZURE_AI_FOUNDRY_ASR_DEPLOYMENT;
+  if (base && deployment) {
+    const apiVersion = process.env.AZURE_AI_FOUNDRY_API_VERSION || "2024-10-21";
+    const url = `${base.replace(/\/+$/, "")}/openai/deployments/${encodeURIComponent(deployment)}/audio/transcriptions?api-version=${encodeURIComponent(apiVersion)}`;
+    return { url, model: deployment, apiKey, v1: false };
+  }
+
+  return null;
+}
+
+export function azureFoundryConfigured(): boolean {
+  return resolveAzureChatTarget() !== null;
+}
+
+/** Modèle Whisper dédié à la transcription (ASR) — distinct du modèle chat. */
 export function azureAsrConfigured(): boolean {
-  return azureFoundryConfigured() && Boolean(process.env.AZURE_AI_FOUNDRY_ASR_DEPLOYMENT);
+  return resolveAzureAsrTarget() !== null;
 }
 
 /**
@@ -59,8 +135,9 @@ export function vercelProduction(): boolean {
   return process.env.VERCEL === "1" || process.env.VERCEL === "true";
 }
 
+/** Modèle réellement employé (v1 : AZURE_MODEL ; classique : nom du déploiement). */
 export function azureFoundryDeployment(): string | null {
-  return azureFoundryConfigured() ? (process.env.AZURE_AI_FOUNDRY_DEPLOYMENT as string) : null;
+  return resolveAzureChatTarget()?.model ?? null;
 }
 
 /**
@@ -86,41 +163,100 @@ async function chatViaAzure(
   messages: ChatMessage[],
   opts?: { temperature?: number; maxTokens?: number; jsonMode?: boolean },
 ): Promise<ChatResult> {
-  const endpoint = (process.env.AZURE_AI_FOUNDRY_ENDPOINT as string).replace(/\/+$/, "");
-  const deployment = process.env.AZURE_AI_FOUNDRY_DEPLOYMENT as string;
-  const apiVersion = process.env.AZURE_AI_FOUNDRY_API_VERSION || "2024-10-21";
-  const url = `${endpoint}/openai/deployments/${encodeURIComponent(deployment)}/chat/completions?api-version=${encodeURIComponent(apiVersion)}`;
+  const target = resolveAzureChatTarget();
+  if (!target) throw new Error("azure_foundry_non_configure_production");
 
   // Format de messages conforme à l'API OpenAI/Azure — texte uniquement.
-  const bodyMessages = messages;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "api-key": process.env.AZURE_AI_FOUNDRY_API_KEY as string },
-    body: JSON.stringify({
-      messages: bodyMessages,
-      temperature: opts?.temperature ?? 0.2,
-      max_tokens: opts?.maxTokens ?? 2048,
-      ...(opts?.jsonMode ? { response_format: { type: "json_object" } } : {}),
-    }),
-  });
-  if (!res.ok) {
-    const detail = (await res.text()).slice(0, 300);
-    throw new Error(`azure_foundry_http_${res.status}: ${detail}`);
+  // v1 (convention du commanditaire) : `model` dans le corps, budget en
+  // `max_completion_tokens` (génération GPT-5+), en-têtes api-key ET Bearer.
+  // Classique : déploiement dans l'URL, `max_tokens`, en-tête api-key seul.
+  const headers: Record<string, string> = target.v1
+    ? { "Content-Type": "application/json", "api-key": target.apiKey, Authorization: `Bearer ${target.apiKey}` }
+    : { "Content-Type": "application/json", "api-key": target.apiKey };
+
+  let corps: Record<string, unknown> = target.v1
+    ? {
+        model: target.model,
+        messages,
+        temperature: opts?.temperature ?? 0.2,
+        max_completion_tokens: opts?.maxTokens ?? 2048,
+        ...(opts?.jsonMode ? { response_format: { type: "json_object" } } : {}),
+      }
+    : {
+        messages,
+        temperature: opts?.temperature ?? 0.2,
+        max_tokens: opts?.maxTokens ?? 2048,
+        ...(opts?.jsonMode ? { response_format: { type: "json_object" } } : {}),
+      };
+
+  // Robustesse honnête : si le serveur REFUSE un paramètre (400 documenté —
+  // ex. « 'max_tokens' is not supported … Use 'max_completion_tokens' »), le
+  // corps est ajusté au plus deux fois (direction déduite de la clé réellement
+  // présente) ; en cas d'échec persistant, l'erreur réelle est propagée telle
+  // quelle — jamais de réponse fabriquée.
+  for (let tentative = 0; tentative < 3; tentative++) {
+    const res = await fetch(target.url, { method: "POST", headers, body: JSON.stringify(corps) });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        model?: string;
+        choices?: { message?: { content?: string } }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const content = json.choices?.[0]?.message?.content ?? "";
+      if (!content) throw new Error("azure_foundry_reponse_vide");
+      console.log(`[ai] fournisseur=AZURE_AI_FOUNDRY model=${json.model || target.model}`);
+      return {
+        content,
+        provider: "AZURE_AI_FOUNDRY",
+        model: json.model || target.model,
+        usage: { promptTokens: json.usage?.prompt_tokens, completionTokens: json.usage?.completion_tokens },
+      };
+    }
+    const detail = await res.text();
+    if (res.status === 400) {
+      const ajuste = ajusterCorpsSiParametreRefuse(corps, detail);
+      if (ajuste) {
+        corps = ajuste;
+        continue;
+      }
+    }
+    throw new Error(`azure_foundry_http_${res.status}: ${detail.slice(0, 300)}`);
   }
-  const json = (await res.json()) as {
-    model?: string;
-    choices?: { message?: { content?: string } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
-  const content = json.choices?.[0]?.message?.content ?? "";
-  if (!content) throw new Error("azure_foundry_reponse_vide");
-  console.log(`[ai] fournisseur=AZURE_AI_FOUNDRY model=${json.model || deployment}`);
-  return {
-    content,
-    provider: "AZURE_AI_FOUNDRY",
-    model: json.model || deployment,
-    usage: { promptTokens: json.usage?.prompt_tokens, completionTokens: json.usage?.completion_tokens },
-  };
+  throw new Error("azure_foundry_http_400_recurrent");
+}
+
+/**
+ * Ajustement du corps quand le serveur refuse un paramètre (message 400 citant
+ * le nom) — direction déduite de la CLÉ réellement présente dans le corps.
+ * Retourne null si aucun paramètre cité n'est présent (erreur propagée).
+ */
+function ajusterCorpsSiParametreRefuse(
+  corps: Record<string, unknown>,
+  detail: string,
+): Record<string, unknown> | null {
+  const d = detail.toLowerCase();
+  const cite = (p: string) => d.includes(p.toLowerCase());
+  const ajuste: Record<string, unknown> = { ...corps };
+  let modifie = false;
+
+  if ("max_completion_tokens" in ajuste && cite("max_completion_tokens")) {
+    ajuste.max_tokens = ajuste.max_completion_tokens;
+    delete ajuste.max_completion_tokens;
+    modifie = true;
+  } else if ("max_tokens" in ajuste && cite("max_tokens")) {
+    ajuste.max_completion_tokens = ajuste.max_tokens;
+    delete ajuste.max_tokens;
+    modifie = true;
+  }
+  if ("temperature" in ajuste && cite("temperature")) {
+    delete ajuste.temperature;
+    modifie = true;
+  }
+  if ("response_format" in ajuste && cite("response_format")) {
+    delete ajuste.response_format;
+    modifie = true;
+  }
+  return modifie ? ajuste : null;
 }
 
 async function chatViaGlm(
@@ -145,8 +281,9 @@ async function chatViaGlm(
 }
 
 // ————————————————— Transcription audio (ASR) —————————————————
-// Contrat unique, même règle que le chat : production = Azure AI Foundry
-// (déploiement Whisper, /openai/deployments/{asr}/audio/transcriptions) ;
+// Contrat unique, même règle que le chat : production = Whisper Azure
+// (v1 : AZURE_ASR_MODEL → /openai/v1/audio/transcriptions ; classique :
+// déploiement dédié /openai/deployments/{asr}/audio/transcriptions) ;
 // repli Z.AI hors production uniquement ; jamais de transcription fabriquée.
 
 /** Extension de fichier déduite du MIME réel — Whisper déduit le format du NOM de fichier. */
@@ -182,20 +319,19 @@ export async function transcribeAudio(data: Buffer, mime: string): Promise<strin
 }
 
 async function transcribeViaAzure(data: Buffer, mime: string): Promise<string> {
+  const target = resolveAzureAsrTarget();
+  if (!target) throw new Error("asr_azure_non_configure_production");
   const ext = ASR_EXT_PAR_MIME[mime.split(";")[0].trim()];
   if (!ext) throw new Error(`format_audio_non_transcribable:${mime}`);
-  const endpoint = (process.env.AZURE_AI_FOUNDRY_ENDPOINT as string).replace(/\/+$/, "");
-  const deployment = process.env.AZURE_AI_FOUNDRY_ASR_DEPLOYMENT as string;
-  const apiVersion = process.env.AZURE_AI_FOUNDRY_API_VERSION || "2024-10-21";
-  const url = `${endpoint}/openai/deployments/${encodeURIComponent(deployment)}/audio/transcriptions?api-version=${encodeURIComponent(apiVersion)}`;
-  // Whisper (contrat Azure) : multipart `file` — le NOM porte l'extension du format.
+  // Whisper (contrat Azure, v1 comme classique) : multipart `file` — le NOM
+  // porte l'extension du format. v1 : le modèle est nommé dans le multipart.
   const form = new FormData();
+  if (target.v1) form.append("model", target.model);
   form.append("file", new File([new Uint8Array(data)], `voice.${ext}`, { type: mime.split(";")[0] }));
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "api-key": process.env.AZURE_AI_FOUNDRY_API_KEY as string },
-    body: form,
-  });
+  const headers: Record<string, string> = target.v1
+    ? { "api-key": target.apiKey, Authorization: `Bearer ${target.apiKey}` }
+    : { "api-key": target.apiKey };
+  const res = await fetch(target.url, { method: "POST", headers, body: form });
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 300);
     throw new Error(`azure_asr_http_${res.status}: ${detail}`);
@@ -203,7 +339,7 @@ async function transcribeViaAzure(data: Buffer, mime: string): Promise<string> {
   const json = (await res.json()) as { text?: string };
   const text = json.text?.trim() ?? "";
   if (!text) throw new Error("azure_asr_reponse_vide");
-  console.log(`[ai:asr] fournisseur=AZURE_AI_FOUNDRY deployment=${deployment}`);
+  console.log(`[ai:asr] fournisseur=AZURE_AI_FOUNDRY model=${target.model}`);
   return text;
 }
 

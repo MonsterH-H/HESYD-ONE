@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { handle } from "@/lib/api";
 import { requirePlatformAdmin } from "@/lib/platform";
 import { creditBalance } from "@/lib/quota";
+import { azureFoundryConfigured } from "@/lib/ai/provider";
 
 /**
  * Console opérateur de la plateforme (CDC §4.9) — vue cross-organisations :
@@ -108,7 +109,11 @@ export async function GET() {
         // imposée) — l'affichage d'un état SMTP sans connecteur a été retiré (audit P3).
         resendConfigure: Boolean(process.env.RESEND_API_KEY),
         docAiConfigure: Boolean(process.env.GOOGLE_DOC_AI_PROJECT && process.env.GOOGLE_DOC_AI_PROCESSOR_ID),
-        azureConfigure: Boolean(process.env.AZURE_AI_FOUNDRY_ENDPOINT),
+        // Sonde Azure alignée sur la MÊME résolution que le provider (convention
+        // v1 du commanditaire AZURE_ENDPOINT/AZURE_MODEL/AZURE_AI_API_KEY ou
+        // classique AZURE_AI_FOUNDRY_*) — l'état affiché ne peut pas diverger
+        // de la porte réellement appliquée par chatComplete.
+        azureConfigure: azureFoundryConfigured(),
         noteHonnête:
           "Les états « non configuré » sont des blocages externes réels (E1-E8) : aucune fonctionnalité n'est simulée à leur place.",
       },
