@@ -894,3 +894,14 @@ Nouvelle variable optionnelle documentée dans `.env.example` :
 `https://api.resend.com`). Aucune autre nouvelle variable ; aucun identifiant
 inventé. En production, `RESEND_API_KEY` rétablit la vérification stricte —
 sans elle, le mode dégradé « vérification inapplicable » s'applique.
+
+### 20.6 Synchronisation tardive — fusion de `origin/main` (f6d87e7)
+
+`main` a avancé pendant la mission (« URLs prod : rejet de localhost en
+production, liens e-mail sur le domaine réel »). Fusion résolue proprement :
+l'origine des liens est résolue AVANT l'émission des jetons (amont), les
+e-mails localisés et la politique de vérification (branche) sont conservés.
+Harnais adapté : `APP_URL` canonique non locale (comme une production
+réelle), navigation des scénarios par chemin relatif, assertion que le lien
+de l'e-mail est bâti sur l'origine canonique. Vérifications réexécutées après
+fusion : tsc 0, ESLint 0/0, Vitest 44/44, Playwright 17/17.
