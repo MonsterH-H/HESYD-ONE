@@ -968,3 +968,16 @@ Le commanditaire a fixé sa configuration de production réelle : `AZURE_ENDPOIN
 ### 25.1 Vérifications exécutées à la livraison
 
 `tsc --noEmit` : 0 erreur · ESLint : 0/0 · Vitest **53/53** · build de production : OK · Playwright **17/17** contre le build standalone (repli sandbox journalisé explicite dans les traces).
+
+## §26 — Dépôt direct + pannes annoncées au dépôt (D41, 2026-12-11)
+
+Deux défauts réels de la voie « dépôt web » en production Vercel, corrigés structurellement :
+
+1. **Limite de corps de requête Vercel (4,5 Mo)** : le multipart traverse la fonction serveur — tout document plus gros était rejeté par la plateforme (413) AVANT la route, alors que le produit promet 25 Mo. **Dépôt direct** (nouveau routeur `/api/uploadthing`, `uploadthing/next` + `@uploadthing/react`) : le navigateur monte les octets vers UploadThing (présignature), puis confirme par JSON `ref=utfs://<fileKey>` à `/api/files/upload`, qui relit les octets côté serveur (URL signée) et déroule le PIPELINE UNIQUE (aucune duplication de logique). Preuve d'appartenance exigée : `onUploadComplete` journalise `DEPOT_DIRECT` (fileKey + organisation) et la confirmation vérifie ce journal (< 1 h, CETTE organisation) — aucune ingestion d'octets d'une autre organisation via une fileKey devinée.
+2. **Pannes découvertes en arrière-plan** : sans `UPLOADTHING_TOKEN` en production, l'échec `stockage_non_configure` n'apparaissait qu'après coup dans le registre. Désormais : la route refuse AVANT de persister (`stockage_non_configure_production`), message traduit honnêtement dans l'UI (cause + variable manquante nommée). Idem pour le multipart > 4,5 Mo sur Vercel (`taille_superieure_limite_plateforme`).
+
+Garde-fous : sonde GET `/api/files/upload` (`depotDirect`) — l'UI n'utilise le routeur que si le stockage est réellement configuré, sinon multipart (dev/E2E inchangés, `HESYD_STORAGE=local` respecté). Routeur : authentification identique (session EMPLOYE+), aucune validation de contenu (le pipeline reste l'unique porte), 503 honnête `stockage_non_configure` sans token. E2E : la spec 16 asserte le 503 réel et la sonde cohérente.
+
+### 26.1 Vérifications exécutées à la livraison
+
+`tsc --noEmit` : 0 erreur · ESLint : 0/0 · Vitest **53/53** · build de production : OK (route `/api/uploadthing` compilée standalone) · Playwright **17/17** (dont les nouvelles assertions honnêtes du scénario 16).

@@ -31,6 +31,17 @@ test("16 · intégrations : états réels NON_CONFIGURE, aucun succès simulé",
       expect(c.status, `connecteur ${c.connector} ne doit jamais se dire prêt sans identifiants`).toBe("NON_CONFIGURE");
     }
   }
+  // Dépôt direct (D41) : sans UPLOADTHING_TOKEN, le routeur refuse honnêtement
+  // (503 stockage_non_configure) — aucune présignature simulée. Le client
+  // retombe alors sur le multipart (dev/E2E, stockage local explicite).
+  const ut = await page.request.post("/api/uploadthing");
+  expect(ut.status()).toBe(503);
+  expect(((await ut.json()) as { error?: string }).error).toBe("stockage_non_configure");
+  // La sonde de mode de dépôt est cohérente avec cette réalité (multipart).
+  const sondeDepot = await page.request.get("/api/files/upload");
+  expect(sondeDepot.status()).toBe(200);
+  expect(((await sondeDepot.json()) as { depotDirect?: boolean }).depotDirect).toBe(false);
+
   // États d'environnement cohérents : aucun secret de test n'est fourni
   expect(data.env.GOOGLE_DRIVE).toBe(false);
   expect(data.env.WHATSAPP_CLOUD).toBe(false);

@@ -85,7 +85,7 @@ Copier `.env.example` vers `.env` puis compléter. Chaque intégration déclare 
 | Variable | Rôle |
 |---|---|
 | `DATABASE_URL` + `DIRECT_URL` | **Neon PostgreSQL en dev comme en production** (poolée + directe) |
-| `UPLOADTHING_TOKEN` | **Stockage documentaire central** (ACL privée, URL signées 15 min — voir `docs/DEPLOIEMENT-VERCEL.md`) |
+| `UPLOADTHING_TOKEN` | **Stockage documentaire central** (ACL privée, URL signées 15 min — voir `docs/DEPLOIEMENT-VERCEL.md`). **Requis en production Vercel** : active aussi le dépôt direct navigateur → UploadThing (au-delà de la limite de corps de requête de 4,5 Mo) |
 | `CRON_SECRET` | Déclencheur Vercel Cron `/api/cron/tick` (reprise des traitements) |
 | `APP_URL` / `PUBLIC_BASE_URL` | URL canonique (OAuth, webhooks, liens e-mail) — requise en production |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth Google (connexion PKCE + Drive, deux flux distincts) |
