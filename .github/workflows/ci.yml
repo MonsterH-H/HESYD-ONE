@@ -4,7 +4,7 @@
 # schéma Prisma, build de production. AUCUN secret de production n'est requis :
 # une DATABASE_URL factice suffit (le build ne se connecte pas à la base).
 #
-# Job e2e (mission finalisation 2026-12) : les 16 scénarios métier minimaux
+# Job e2e (mission finalisation 2026-12) : les 17 scénarios métier minimaux
 # (Playwright) contre le build de production + un PostgreSQL de service.
 # AUCUN identifiant externe n'est fourni : l'agent IA reste non configuré
 # (classification → NON_CLASSES, archivage réel quand même) et les
@@ -90,5 +90,5 @@ jobs:
       - name: Navigateur Playwright (Chromium)
         run: bunx playwright install --with-deps chromium
 
-      - name: Scénarios métier E2E (16 parcours réels)
+      - name: Scénarios métier E2E (17 parcours réels)
         run: bunx playwright test
