@@ -73,7 +73,7 @@ skills-lock.json
 *.sqlite3
 /storage/*
 !/storage/.gitkeep
-/tests
+# (tests/ EST versionné — les tests unitaires doivent exister en CI, D38)
 /chunks/
 /backups/
 

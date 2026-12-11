@@ -9,13 +9,18 @@ import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
  * anti-abus persistées (le harnais teste le comportement, pas la limite).
  */
 
-export type E2ERuntime = { baseURL: string; controlUrl: string; cronSecret: string; resendStubUrl: string };
+export type E2ERuntime = { baseURL: string; controlUrl: string; cronSecret: string; resendStubUrl: string; aiChatDisponible: boolean };
 
 let cachedRuntime: E2ERuntime | null = null;
 
 export function runtime(): E2ERuntime {
   if (!cachedRuntime) cachedRuntime = JSON.parse(readFileSync(".e2e/runtime.json", "utf8")) as E2ERuntime;
   return cachedRuntime;
+}
+
+/** D38 — vrai si le fournisseur IA a réellement répondu à la sonde du harnais. */
+export function aiChatDisponible(): boolean {
+  return runtime().aiChatDisponible === true;
 }
 
 /** Réinitialise les compteurs anti-abus persistés (RateLimitWindow / LoginAttempt). */

@@ -30,6 +30,7 @@ type E2ERuntime = {
   controlUrl: string; // DSN PostgreSQL (contrôles directs des tests)
   cronSecret: string;
   resendStubUrl: string; // récepteur local des e-mails transactionnels (aucun identifiant externe)
+  aiChatDisponible: boolean; // D38 : sonde réelle — pilotte les attentes dépendantes de la classification
 };
 
 const runtimeFile = path.join(process.cwd(), ".e2e", "runtime.json");
@@ -304,8 +305,38 @@ export default async function globalSetup() {
   // 5 — Santé réelle avant de rendre la main
   const body = await waitHttp(`${baseURL}/api/health`);
   log(`serveur prêt : ${body}`);
+
+  // 6 — Sonde IA honnête (D38) : l'étape INDEX du pipeline (et la
+  // classification) n'existe que si un fournisseur répond VRAIMENT.
+  // Sandbox : GLM via le SDK répond. CI publique : aucun identifiant — la
+  // sonde échoue honnêtement et les scénarios adaptent leurs attentes à
+  // la chaîne RÉELLE (sans INDEX). Jamais de succès simulé.
+  const aiChatDisponible = await sonderChat();
+  log(`sonde IA : ${aiChatDisponible ? "fournisseur répond (INDEX attendu)" : "ABSENT (attentes adaptées à la chaîne sans INDEX)"}`);
   writeFileSync(
     runtimeFile,
-    JSON.stringify({ baseURL, controlUrl: dbUrl, cronSecret, resendStubUrl } satisfies E2ERuntime, null, 2),
+    JSON.stringify({ baseURL, controlUrl: dbUrl, cronSecret, resendStubUrl, aiChatDisponible } satisfies E2ERuntime, null, 2),
   );
+}
+
+/**
+ * Sonde CHAT réelle, mêmes règles que src/lib/ai/provider.ts : Azure si
+ * configuré (production), sinon tentative GLM via le SDK — en sandbox le SDK
+ * répond, en CI publique sans identifiant il échoue honnêtement (false).
+ */
+async function sonderChat(): Promise<boolean> {
+  if (process.env.AZURE_AI_FOUNDRY_ENDPOINT && process.env.AZURE_AI_FOUNDRY_API_KEY && process.env.AZURE_AI_FOUNDRY_DEPLOYMENT) {
+    return true;
+  }
+  try {
+    const { default: ZAI } = await import("z-ai-web-dev-sdk");
+    const zai = await ZAI.create();
+    const completion = await zai.chat.completions.create({
+      messages: [{ role: "user", content: "Réponds exactement: OK" }],
+      thinking: { type: "disabled" },
+    });
+    return Boolean((completion.choices[0]?.message?.content ?? "").trim());
+  } catch {
+    return false;
+  }
 }

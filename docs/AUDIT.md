@@ -940,3 +940,13 @@ Directive commanditaire : **« en production le module utilisé est FOUNDRY et n
 ### 22.1 Vérifications exécutées à la livraison
 
 `tsc --noEmit` : 0 erreur · ESLint : 0/0 · Vitest **44/44** · Playwright **17/17** contre le build de production standalone (repli sandbox journalisé explicite dans les traces). Build de production : OK.
+
+## §23 — CI rendue réellement verte (D38, 2026-12-11, PR #4 + correctifs)
+
+À la fusion de la PR #4, la CI GitHub échouait — diagnostic factuel via l'API Actions (jobs `qualite` et `e2e`) :
+
+1. **`qualite` : « No test files found »** — cause racine : `/tests` figurait dans `.gitignore` : les 5 fichiers de tests unitaires (44 tests) n'ont JAMAIS été poussés sur GitHub. Corrigé : ligne retirée, `tests/` versionné — la CI exécute enfin la suite Vitest réelle.
+2. **`e2e` : spec 09 en échec** — cause racine : le scénario exigeait l'étape `INDEX` de la chaîne de garde, mais cette étape n'est journalisée que si la classification IA a réellement répondu. En CI publique (aucun identifiant), la classification échoue honnêtement → l'indexation reste EN_ATTENTE → chaîne réelle sans INDEX. Corrigé : le harnais sonde le fournisseur (`sonderChat` — Azure configuré, sinon tentative GLM réelle ; sandbox = répond, CI = échec honnête) et écrit `aiChatDisponible` dans le runtime ; le scénario 09 adapte ses attentes à la chaîne RÉELLE de l'environnement (`arrayContaining(["PARSE","CLASSIFY","ARCHIVE"](+INDEX si IA))`). Aucun succès simulé.
+3. Les échecs antérieurs (f6d87e7, 3c6c342, f333fbb) portaient la faute de syntaxe `runner.ts` et l'erreur de typage `scheduler.ts` corrigées en D37 — les runs étaient rouges sur ces commits avant même les deux défauts ci-dessus.
+
+Note : les échecs 10–12 du run e2e étaient des sauts consécutifs (mode `serial` du fichier après l'échec du 09), pas des défauts propres.
