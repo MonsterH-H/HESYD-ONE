@@ -155,6 +155,8 @@ export const en: Record<string, string> = {
   "files.upload.submit": "Upload and archive",
   "files.depot_en_cours": "Uploading…",
   "files.upload.done": "Archived — presence confirmed",
+  "files.upload.causeTaillePlateforme": "document too large for the server relay (4.5 MB) — direct upload requires UPLOADTHING_TOKEN in Vercel",
+  "files.upload.causeStockageProd": "document storage not configured in production — add UPLOADTHING_TOKEN to the Vercel environment variables",
   "files.detail.title": "Document record",
   "files.detail.original": "Original name",
   "files.detail.type": "Detected type",

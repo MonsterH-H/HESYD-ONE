@@ -155,7 +155,7 @@ nécessité (P = production, D = dev, V = preview) :
 | `DATABASE_URL` (poolée) | ✔ | ✔ | Neon | requise — schéma Prisma |
 | `DIRECT_URL` (directe) | ✔ | ✔ | Neon | requise — migrations |
 | `APP_URL` / `PUBLIC_BASE_URL` | ✔ | ✔ | vous | requise en prod (liens e-mail/OAuth) — domaine réel `https://…`, jamais `localhost` (rejeté en prod) |
-| `UPLOADTHING_TOKEN` | ✔ | ○ | UploadThing | stockage central (D24) |
+| `UPLOADTHING_TOKEN` | ✔ | ○ | UploadThing | stockage central (D24) + dépôt direct > 4,5 Mo (D41) |
 | `CRON_SECRET` | ✔ | ○ | vous | Cron Vercel (D26) |
 | `HESYD_STORAGE=local` | ✖ | ○ | — | repli fs dev explicite |
 | `GOOGLE_CLIENT_ID/SECRET` | ○ | ○ | Google | OAuth Google + Drive |

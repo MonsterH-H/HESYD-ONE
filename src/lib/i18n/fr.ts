@@ -156,6 +156,8 @@ export const fr: Record<string, string> = {
   "files.upload.submit": "Déposer et archiver",
   "files.depot_en_cours": "Dépôt en cours…",
   "files.upload.done": "Archivé — présence confirmée",
+  "files.upload.causeTaillePlateforme": "document trop volumineux pour le relais serveur (4,5 Mo) — le dépôt direct requiert UPLOADTHING_TOKEN dans Vercel",
+  "files.upload.causeStockageProd": "stockage documentaire non configuré en production — ajoutez UPLOADTHING_TOKEN dans les variables d'environnement Vercel",
   "files.detail.title": "Fiche documentaire",
   "files.detail.original": "Nom d'origine",
   "files.detail.type": "Type détecté",

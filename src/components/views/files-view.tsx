@@ -8,6 +8,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Download, FileText, FileUp } from "lucide-react";
+import { generateReactHelpers } from "@uploadthing/react";
+import type { AppFileRouter } from "@/app/api/uploadthing/core";
 import { useAppStore } from "@/store/app";
 import { useI18n } from "@/lib/i18n";
 import { apiGet } from "@/hooks/use-api";
@@ -109,6 +111,18 @@ type IngestResult = {
  *  le pipeline documentaire exécute en arrière-plan (after) — le registre
  *  reflète l'état réel à chaque étape, rafraîchi ci-dessous. */
 type UploadAccepted = { status: string; async: boolean; message?: string };
+
+/** Aides typées du dépôt direct (routeur /api/uploadthing — D41) : utilisées
+ *  uniquement quand la sonde GET /api/files/upload annonce depotDirect. */
+const { uploadFiles: uploadDirect } = generateReactHelpers<AppFileRouter>();
+
+/** Causes métier du dépôt traduites honnêtement (sinon le code brut passe tel quel). */
+function causeDepot(code: string, t: (k: string) => string): string {
+  if (code.includes("413") || code === "taille_superieure_limite_plateforme") return t("files.upload.causeTaillePlateforme");
+  if (code === "stockage_non_configure_production") return t("files.upload.causeStockageProd");
+  if (code === "stockage_non_configure") return t("files.upload.causeStockageProd");
+  return code;
+}
 
 type ClientLite = { id: string; name: string; code: string; status: string };
 type GroupLite = { id: string; name: string; code: string; clientId: string };
@@ -279,17 +293,63 @@ export function FilesView() {
     setUploadEnCours(true);
     setResultat(null);
 
-    const fd = new FormData();
-    fd.append("file", fichier);
-    if (uploadClient) fd.append("clientId", uploadClient);
-    if (uploadGroup) fd.append("groupId", uploadGroup);
-    if (caption.trim()) fd.append("caption", caption.trim());
+    // Sonde réelle du mode de dépôt (D41) : dépôt direct navigateur → UploadThing
+    // si le stockage central est configuré (production Vercel — contourne la
+    // limite de corps 4,5 Mo) ; sinon multipart classique (dev/E2E, local).
+    let depotDirect = false;
+    try {
+      const sonde = await fetch("/api/files/upload");
+      if (sonde.ok) depotDirect = ((await sonde.json()) as { depotDirect?: boolean }).depotDirect === true;
+    } catch {
+      depotDirect = false;
+    }
 
     try {
-      const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+      let res: Response;
+      if (depotDirect) {
+        // 1. Octets : navigateur → UploadThing (présignature du routeur authentifié).
+        let fileKey: string | null = null;
+        try {
+          const uploads = await uploadDirect("uploader", { files: [fichier] });
+          fileKey = uploads?.[0]?.key ?? null;
+        } catch (e) {
+          toast({
+            title: t("common.error"),
+            description: t("toast.uploadError").replace("{cause}", e instanceof Error ? causeDepot(e.message, t) : t("common.errorNetwork")),
+            variant: "destructive",
+          });
+          return;
+        }
+        if (!fileKey) {
+          toast({ title: t("common.error"), description: t("toast.uploadError").replace("{cause}", t("common.errorNetwork")), variant: "destructive" });
+          return;
+        }
+        // 2. Confirmation : le serveur lit les octets (URL signée), prouve
+        //    l'appartenance (journal DEPOT_DIRECT) et déroule le pipeline unique.
+        res = await fetch("/api/files/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ref: `utfs://${fileKey}`,
+            name: fichier.name,
+            mime: fichier.type || "application/octet-stream",
+            size: fichier.size,
+            ...(uploadClient ? { clientId: uploadClient } : {}),
+            ...(uploadGroup ? { groupId: uploadGroup } : {}),
+            ...(caption.trim() ? { caption: caption.trim() } : {}),
+          }),
+        });
+      } else {
+        const fd = new FormData();
+        fd.append("file", fichier);
+        if (uploadClient) fd.append("clientId", uploadClient);
+        if (uploadGroup) fd.append("groupId", uploadGroup);
+        if (caption.trim()) fd.append("caption", caption.trim());
+        res = await fetch("/api/files/upload", { method: "POST", body: fd });
+      }
       const data = (await res.json().catch(() => ({}))) as Partial<IngestResult> & Partial<UploadAccepted> & { error?: string };
       if (!res.ok) {
-        const cause = data.error ?? t("common.errorNetwork");
+        const cause = res.status === 413 ? t("files.upload.causeTaillePlateforme") : causeDepot(data.error ?? "", t) || t("common.errorNetwork");
         toast({
           title: t("common.error"),
           description: t("toast.uploadError").replace("{cause}", cause),
