@@ -950,3 +950,7 @@ Directive commanditaire : **« en production le module utilisé est FOUNDRY et n
 3. Les échecs antérieurs (f6d87e7, 3c6c342, f333fbb) portaient la faute de syntaxe `runner.ts` et l'erreur de typage `scheduler.ts` corrigées en D37 — les runs étaient rouges sur ces commits avant même les deux défauts ci-dessus.
 
 Note : les échecs 10–12 du run e2e étaient des sauts consécutifs (mode `serial` du fichier après l'échec du 09), pas des défauts propres.
+
+## §24 — Verrouillage progressif : écritures attendues (D39, 2026-12-11)
+
+Le run CI de la fusion e1b56e8 a exposé un défaut réel de concurrence : `registerFailure(email, ip)` était appelé SANS `await` dans `/api/auth/login` (3 sites) et `/api/auth/login/mfa` (2 sites) — l'écriture de l'échec était lancée en arrière-plan pendant que la réponse partait. À la tentative suivante, `lockRemaining` pouvait lire un compteur en retard d'une écriture : **le verrou progressif basculait un essei trop tard** (5 échecs comptés au 6e essai → 400 au lieu du 429 attendu) — sous-comptage des échecs sous charge, protection brute-force affaiblie. Corrigé : l'écriture est attendue avant de répondre (`await registerFailure`) — le compteur est exact à chaque tentative, sur toutes les plateformes. C'est ce qui rendait le scénario 07 occasionnellement instable en CI (runner rapide) : le défaut est désormais structurellement impossible.
