@@ -167,4 +167,4 @@ Registre éditorial « papier » : filets fins, chiffres tabulaires, serif d'app
 
 ## Licence
 
-Propriétaire — © 2025 HESYD. Tous droits réservés.
+Propriétaire — © 2026 HESYD. Tous droits réservés.
