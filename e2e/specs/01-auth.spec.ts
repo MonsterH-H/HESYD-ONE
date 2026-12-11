@@ -55,8 +55,12 @@ test("02 · inscription : aucun accès tant que l'e-mail n'est pas vérifié, pu
   const etatInscription = (await sessionApresInscription.json()) as { authenticated?: boolean };
   expect(etatInscription.authenticated).toBe(false);
 
-  // 02d — E-mail de vérification réellement émis vers l'adresse
-  tokenScenario2 = jetonVerification(compteScenario2.email);
+  // 02d — E-mail de vérification réellement émis vers l'adresse, avec un
+  //       lien bâti sur l'origine canonique (jamais une origine locale)
+  const emailEmis = emailsEmis().find((e) => e.to === compteScenario2!.email && e.html.includes("/verification-email?token="));
+  expect(emailEmis).toBeTruthy();
+  expect(emailEmis!.html).toContain("https://hesyd-e2e.test/verification-email?token=");
+  tokenScenario2 = jetonVerification(compteScenario2!.email);
   expect(tokenScenario2).toMatch(/^[0-9a-f]{64}$/);
 
   // 02e — Connexion refusée tant que l'adresse n'est pas vérifiée
@@ -70,6 +74,8 @@ test("02 · inscription : aucun accès tant que l'e-mail n'est pas vérifié, pu
   expect(etatBloque.authenticated).toBe(false);
 
   // 02f — Ouverture du lien à usage unique : vérification réelle
+  //       (navigation par chemin relatif sur le serveur de test local —
+  //       le lien de l'e-mail pointe l'origine canonique, comme en production)
   await page.goto(`/verification-email?token=${tokenScenario2}`);
   await expect(page.getByText("Adresse e-mail vérifiée")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Aller à la connexion" })).toBeVisible();

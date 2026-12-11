@@ -26,15 +26,17 @@ const RESEND_IP_LIMIT = 5; // renvois sans session / 15 min par IP (anti-énumé
 const RESEND_IP_WINDOW_MS = 15 * 60 * 1000;
 
 /** Renvoi réel du lien de vérification pour un utilisateur donné (localisé).
- *  Un seul lien actif : les jetons précédents non consommés sont révoqués
- *  AVANT l'émission du jeton frais. */
+ *  Origine résolue AVANT émission du jeton (amont f6d87e7 : une production mal
+ *  configurée échoue sans jeton orphelin). Un seul lien actif : les jetons
+ *  précédents non consommés sont révoqués avant l'émission du jeton frais. */
 async function renvoyerLien(user: { id: string; email: string; locale: string }, req: Request) {
   const locale: Locale = user.locale === "en" ? "en" : "fr";
+  const origin = resendConfigured() ? appOriginFromRequest(req) : null;
   await revokeAuthTokens(user.id, "VERIFICATION_EMAIL");
   const token = await issueAuthToken(user.id, "VERIFICATION_EMAIL");
 
   if (resendConfigured()) {
-    const link = `${appOriginFromRequest(req)}/verification-email?token=${token}`;
+    const link = `${origin}/verification-email?token=${token}`;
     const contenu = emailVerification(locale, user.email, link);
     const sent = await sendEmail({ to: user.email, ...contenu });
     if (sent.sent) return { sent: true as const, token };

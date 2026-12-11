@@ -3,7 +3,6 @@ import { timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
 import { driveConfigured, exchangeCodeForTokens, encryptToken, driveEnsureFolder } from "@/lib/storage/drive";
 import { safeJsonParse } from "@/lib/helpers";
-import { canonicalBaseUrl } from "@/lib/canonical-url";
 import { logAudit } from "@/lib/audit";
 
 /** Comparaison d'état en temps constant sur buffers (audit P1 — timing attack). */
@@ -17,17 +16,21 @@ function statesEqual(expected: string | undefined, received: string | null): boo
 /** Callback OAuth Google réel : échange du code, chiffrement du refresh token. */
 export async function GET(req: Request) {
   const url = new URL(req.url);
+  // Retour sur l'app sur l'origine qui a reçu le callback (le domaine où
+  // Google a redirigé) : jamais localhost codé en dur, jamais de dépendance
+  // à APP_URL pour une simple redirection de navigateur.
+  const backHome = (suffix: string) => new URL(suffix, req.url).toString();
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const error = url.searchParams.get("error");
 
-  if (error) return NextResponse.redirect(`${canonicalBaseUrl()}/?drive=erreur&cause=${encodeURIComponent(error)}`);
+  if (error) return NextResponse.redirect(backHome(`/?drive=erreur&cause=${encodeURIComponent(error)}`));
   if (!driveConfigured() || !code || !state) {
-    return NextResponse.redirect(`${canonicalBaseUrl()}/?drive=erreur&cause=identifiants_ou_code_absent`);
+    return NextResponse.redirect(backHome("/?drive=erreur&cause=identifiants_ou_code_absent"));
   }
 
   const pendingRows = await db.integrationConnection.findMany({ where: { connector: "GOOGLE_DRIVE", status: "EN_ATTENTE_AUTH" } });
-  if (pendingRows.length === 0) return NextResponse.redirect(`${canonicalBaseUrl()}/?drive=erreur&cause=aucune_auth_en_cours`);
+  if (pendingRows.length === 0) return NextResponse.redirect(backHome("/?drive=erreur&cause=aucune_auth_en_cours"));
 
   // Résolution du flux par l'état comparé en temps constant sur TOUTES les lignes
   // en attente (audit P2 — deux organisations peuvent avoir des flux simultanés ;
@@ -40,12 +43,12 @@ export async function GET(req: Request) {
       break;
     }
   }
-  if (!pending) return NextResponse.redirect(`${canonicalBaseUrl()}/?drive=erreur&cause=etat_invalide`);
+  if (!pending) return NextResponse.redirect(backHome("/?drive=erreur&cause=etat_invalide"));
 
   // Parse tolérant : un configJson corrompu ne doit pas provoquer de 500.
   const cfg = safeJsonParse<{ state?: string; organizationId?: string }>(pending.configJson, {});
   if (!statesEqual(cfg.state, state)) {
-    return NextResponse.redirect(`${canonicalBaseUrl()}/?drive=erreur&cause=etat_invalide`);
+    return NextResponse.redirect(backHome("/?drive=erreur&cause=etat_invalide"));
   }
 
   try {
@@ -69,7 +72,7 @@ export async function GET(req: Request) {
       data: { storageConnected: true, storageAt: new Date() },
     });
     await logAudit({ organizationId: pending.organizationId, action: "DRIVE_CONNECTE", entityType: "IntegrationConnection", entityId: pending.id, after: { rootFolderId } });
-    return NextResponse.redirect(`${canonicalBaseUrl()}/?drive=connecte`);
+    return NextResponse.redirect(backHome("/?drive=connecte"));
   } catch (e) {
     // Même en échec, le state est purgé du configJson — jamais stocké après usage.
     await db.integrationConnection.update({
@@ -80,6 +83,6 @@ export async function GET(req: Request) {
         configJson: JSON.stringify({ organizationId: pending.organizationId }),
       },
     });
-    return NextResponse.redirect(`${canonicalBaseUrl()}/?drive=erreur&cause=echange_jeton`);
+    return NextResponse.redirect(backHome("/?drive=erreur&cause=echange_jeton"));
   }
 }

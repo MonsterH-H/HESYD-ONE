@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { hasConfiguredBaseUrl, requireCanonicalBaseUrl } from "@/lib/canonical-url";
 
 /**
  * Google OAuth 2.0 — flux « authorization code » avec PKCE (S256).
@@ -19,11 +20,12 @@ export function googleConfigured(): boolean {
  * dérivée des en-têtes de la requête avec validation stricte du host.
  * En production sans APP_URL/PUBLIC_BASE_URL, on refuse de bâtir des liens
  * sensibles (réinitialisation, invitation) sur un Host falsifiable (audit P3) :
- * le repli lève plutôt que d'émettre un lien empoisonnable.
+ * le repli lève plutôt que d'émettre un lien empoisonnable. Une APP_URL locale
+ * (localhost/127.0.0.1) est également rejetée en production : les liens
+ * e-mail partiraient vers la machine du serveur au lieu du domaine réel.
  */
 export function appOriginFromRequest(req: Request): string {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
-  if (process.env.PUBLIC_BASE_URL) return process.env.PUBLIC_BASE_URL.replace(/\/$/, "");
+  if (hasConfiguredBaseUrl()) return requireCanonicalBaseUrl();
   if (process.env.NODE_ENV === "production") {
     throw new Error("app_url_requise_en_production");
   }

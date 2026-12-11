@@ -46,6 +46,10 @@ export async function POST(req: Request) {
     };
     if (!user || !user.passwordHash) return generic;
 
+    // Origine résolue avant émission du token : en production mal configurée
+    // (APP_URL absente ou localhost), la requête échoue sans jeton orphelin.
+    const origin = resendConfigured() ? appOriginFromRequest(req) : null;
+
     const token = await issueAuthToken(user.id, "REINITIALISATION_MDP");
     // Journal d'audit (audit §2 — émission de jeton de réinitialisation tracée,
     // le jeton lui-même n'est jamais journalisé)
@@ -53,7 +57,7 @@ export async function POST(req: Request) {
 
     if (resendConfigured()) {
       // Envoi réel via Resend : le lien n'est jamais révélé dans la réponse.
-      const link = `${appOriginFromRequest(req)}/reinitialisation?token=${token}`;
+      const link = `${origin}/reinitialisation?token=${token}`;
       // Mission auth (2026-12) : e-mail dans la langue du compte (fr/en).
       const contenu = emailReinitialisation(user.locale === "en" ? "en" : "fr", email, link);
       const sent = await sendEmail({ to: email, ...contenu });

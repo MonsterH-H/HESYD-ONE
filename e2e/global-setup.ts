@@ -277,8 +277,12 @@ export default async function globalSetup() {
       PORT: String(APP_PORT),
       DATABASE_URL: dbUrl,
       DIRECT_URL: dbUrl,
-      APP_URL: baseURL,
-      PUBLIC_BASE_URL: baseURL,
+      // Origine canonique NON LOCALE (amont f6d87e7 : une APP_URL locale est
+      // rejetée en production) — les liens e-mail sont bâties sur cette
+      // origine canonique comme en production réelle ; le navigateur des
+      // scénarios navigue ensuite par chemin relatif sur baseURL.
+      APP_URL: "https://hesyd-e2e.test",
+      PUBLIC_BASE_URL: "https://hesyd-e2e.test",
       CRON_SECRET: cronSecret,
       HESYD_STORAGE: "local", // repli développement explicite (HESYD_STORAGE, D24)
       DRIVE_ENCRYPTION_KEY: "e2e".repeat(32), // 64 hex — AES-256-GCM des secrets TOTP/Drive

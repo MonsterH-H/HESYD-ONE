@@ -26,7 +26,7 @@ export function driveConfigured(): boolean {
 export function buildAuthorizeUrl(state: string): string {
   const params = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID ?? "",
-    redirect_uri: process.env.GOOGLE_REDIRECT_URI ?? "",
+    redirect_uri: driveRedirectUri(),
     response_type: "code",
     scope: DRIVE_SCOPES.join(" "),
     access_type: "offline",

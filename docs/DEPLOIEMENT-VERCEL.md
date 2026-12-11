@@ -86,7 +86,11 @@ Règles d'accès implémentées (mission §5) :
    reprise toutes les 10 minutes (voir §6).
 2. **Variables d'environnement Production** (voir §8) : au minimum
    `DATABASE_URL`, `DIRECT_URL`, `APP_URL`, `PUBLIC_BASE_URL`,
-   `UPLOADTHING_TOKEN`, `CRON_SECRET`.
+   `UPLOADTHING_TOKEN`, `CRON_SECRET`. `APP_URL`/`PUBLIC_BASE_URL` = domaine
+   prod réel en `https://` — ne pas recopier le `.env` local tel quel :
+   `http://localhost:3000` y casserait tous les liens e-mail (vérification,
+   réinitialisation) et les callbacks OAuth ; le code rejette cette valeur
+   en production avec `app_url_localhost_interdite_en_production`.
 3. **Cron Jobs** : Vercel → Projet → Settings → Cron Jobs. Le secret du cron
    doit être POSÉ PAR VOUS dans l'env `CRON_SECRET` — Vercel signe chaque
    appel avec `Authorization: Bearer ${CRON_SECRET}`, la route compare en temps
@@ -150,12 +154,12 @@ nécessité (P = production, D = dev, V = preview) :
 |---|:--:|:--:|---|---|
 | `DATABASE_URL` (poolée) | ✔ | ✔ | Neon | requise — schéma Prisma |
 | `DIRECT_URL` (directe) | ✔ | ✔ | Neon | requise — migrations |
-| `APP_URL` / `PUBLIC_BASE_URL` | ✔ | ✔ | vous | requise en prod (liens e-mail/OAuth) |
+| `APP_URL` / `PUBLIC_BASE_URL` | ✔ | ✔ | vous | requise en prod (liens e-mail/OAuth) — domaine réel `https://…`, jamais `localhost` (rejeté en prod) |
 | `UPLOADTHING_TOKEN` | ✔ | ○ | UploadThing | stockage central (D24) |
 | `CRON_SECRET` | ✔ | ○ | vous | Cron Vercel (D26) |
 | `HESYD_STORAGE=local` | ✖ | ○ | — | repli fs dev explicite |
 | `GOOGLE_CLIENT_ID/SECRET` | ○ | ○ | Google | OAuth Google + Drive |
-| `GOOGLE_REDIRECT_URI` | ○ | ○ | Google | callback Drive |
+| `GOOGLE_REDIRECT_URI` | ○ | ○ | Google | callback Drive (optionnel : dérivé de `APP_URL`) |
 | `DRIVE_ENCRYPTION_KEY` (64 hex) | ○ | ○ | vous | chiffrement jetons + TOTP |
 | `GOOGLE_DOC_AI_*` | ○ | ○ | Google | OCR unique moteur |
 | `AZURE_AI_FOUNDRY_*` | ○ | ○ | Azure | IA production (repli GLM sinon) |
